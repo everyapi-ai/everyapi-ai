@@ -56,7 +56,8 @@ cline       Lifecycle-bound CLINE_PROVIDER_SETTINGS_PATH
 openclaw    Process-scoped config with an env-backed SecretRef
 continue    Lifecycle-bound CONTINUE_GLOBAL_DIR/config.yaml
 kilo        Process-scoped KILO_CONFIG_CONTENT, env-backed key
-pi          Isolated PI_CODING_AGENT_DIR holding models.json
+pi          Isolated PI_CODING_AGENT_DIR holding models.json and a
+            copy of your settings.json without `packages`
 pi-web      providers.everyapi in the durable PI_CODING_AGENT_DIR
 vibe        Isolated VIBE_HOME/config.toml with api_key_env_var
 copilot     Official COPILOT_PROVIDER_* BYOK environment

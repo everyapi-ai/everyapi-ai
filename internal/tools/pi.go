@@ -19,6 +19,28 @@ const (
 // piUserResources are the Pi agent-directory entries that hold user-authored content rather than provider configuration. The isolated home only owns `models.json` and the selected-model settings, so these have to be pointed back at the user's own directory or a launch silently loses them.
 var piUserResources = []string{"extensions", "skills", "prompts", "themes"}
 
+// piUninheritedSettings are the keys of the user's settings.json the isolated home must not copy. The provider and model are the launch's own choice and are written after the copy; the user's defaultThinkingLevel is kept and only replaced when the launcher resolved a level of its own. The resource lists are replaced by the user's directories below, which also drops exclusion entries that only make sense next to `packages`. `packages` itself is left out because Pi resolves those sources inside the agent directory's own npm and git trees, which the isolated home does not have: copying the list would make every launch reinstall them into a directory that is deleted on exit.
+var piUninheritedSettings = []string{"defaultProvider", "defaultModel", "packages"}
+
+// piInheritedSettings starts the isolated settings.json from the user's own, so display and behaviour preferences (hideThinkingBlock, quietStartup, retry, defaultTools, theme, ...) apply under `everyapi use pi` as they do in plain Pi. A missing or unreadable file, or one that is not a JSON object, yields an empty map: the launch then behaves as it did before this inheritance existed, and Pi itself reports a broken settings file when it is run directly.
+func piInheritedSettings(piUserDir string) map[string]any {
+	inherited := map[string]any{}
+	if piUserDir == "" {
+		return inherited
+	}
+	body, err := os.ReadFile(filepath.Join(piUserDir, "settings.json"))
+	if err != nil || json.Unmarshal(body, &inherited) != nil || inherited == nil {
+		return map[string]any{}
+	}
+	for _, key := range piUninheritedSettings {
+		delete(inherited, key)
+	}
+	for _, resource := range piUserResources {
+		delete(inherited, resource)
+	}
+	return inherited
+}
+
 func preparePiWithModels(apiBase, _ string, models []Model) (map[string]string, error) {
 	selected := strings.TrimSpace(os.Getenv(piModelEnv))
 	if selected == "" {
@@ -38,15 +60,15 @@ func preparePiWithModels(apiBase, _ string, models []Model) (map[string]string, 
 		removePreparedHomeAfterQuiet(home)
 		return nil, err
 	}
-	settingsConfig := map[string]any{
-		"defaultProvider": "everyapi",
-		"defaultModel":    selected,
-	}
+	piUserDir := piUserAgentDir()
+	settingsConfig := piInheritedSettings(piUserDir)
+	settingsConfig["defaultProvider"] = "everyapi"
+	settingsConfig["defaultModel"] = selected
 	// The level the launcher resolved. Pi keeps its own thinking level in this settings.json, which lives in the process-scoped agent dir `everyapi use` deletes on exit, so seeding it is the only way a choice survives to the next launch.
 	if level := selectedReasoningLevel(); level != "" {
 		settingsConfig["defaultThinkingLevel"] = level
 	}
-	if piUserDir := piUserAgentDir(); piUserDir != "" {
+	if piUserDir != "" {
 		for _, resource := range piUserResources {
 			resourceDir := filepath.Join(piUserDir, resource)
 			if info, statErr := os.Stat(resourceDir); statErr == nil && info.IsDir() {

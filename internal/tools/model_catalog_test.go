@@ -536,6 +536,93 @@ func TestPiPrepareUsesIsolatedModelsCatalogAndEnvironmentKey(t *testing.T) {
 	}
 }
 
+func TestPiPrepareInheritsUserSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv(piAgentDirEnv, "")
+	userDir := filepath.Join(home, ".pi", "agent")
+	if err := os.MkdirAll(filepath.Join(userDir, "extensions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	user := `{
+		"hideThinkingBlock": true,
+		"quietStartup": true,
+		"retry": {"enabled": true},
+		"defaultTools": ["+codemode"],
+		"defaultThinkingLevel": "low",
+		"defaultProvider": "anthropic",
+		"defaultModel": "claude-opus-5-5",
+		"packages": ["npm:pi-btw"],
+		"extensions": ["/elsewhere", "-/elsewhere/shim.ts"]
+	}`
+	if err := os.WriteFile(filepath.Join(userDir, "settings.json"), []byte(user), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(piModelEnv, "gpt-5.6-terra")
+	tool, err := Lookup("pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(t *testing.T) map[string]any {
+		t.Helper()
+		extra, err := tool.PrepareWithModels("https://api.everyapi.ai", "secret-relay-key", testLaunchCatalog, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer TakePreparedCleanup(extra)()
+		body, err := os.ReadFile(filepath.Join(extra[piAgentDirEnv], "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	t.Run("preferences carry over and the launch keeps its own provider, model and resources", func(t *testing.T) {
+		t.Setenv(ReasoningLevelEnv, "")
+		got := read(t)
+		for key, want := range map[string]any{
+			"hideThinkingBlock":    true,
+			"quietStartup":         true,
+			"retry":                map[string]any{"enabled": true},
+			"defaultTools":         []any{"+codemode"},
+			"defaultThinkingLevel": "low",
+			"defaultProvider":      "everyapi",
+			"defaultModel":         "gpt-5.6-terra",
+			"extensions":           []any{filepath.Join(userDir, "extensions")},
+		} {
+			if !reflect.DeepEqual(got[key], want) {
+				t.Errorf("%s = %#v, want %#v", key, got[key], want)
+			}
+		}
+		if _, ok := got["packages"]; ok {
+			t.Errorf("packages were copied into the isolated home: %#v", got["packages"])
+		}
+	})
+
+	t.Run("a level the launcher resolved replaces the user's", func(t *testing.T) {
+		t.Setenv(ReasoningLevelEnv, "high")
+		if got := read(t)["defaultThinkingLevel"]; got != "high" {
+			t.Fatalf("defaultThinkingLevel = %#v, want the launcher's high", got)
+		}
+	})
+
+	t.Run("an unreadable settings file is ignored", func(t *testing.T) {
+		t.Setenv(ReasoningLevelEnv, "")
+		if err := os.WriteFile(filepath.Join(userDir, "settings.json"), []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := read(t)
+		if got["defaultModel"] != "gpt-5.6-terra" || got["hideThinkingBlock"] != nil {
+			t.Fatalf("settings = %#v, want only the launch's own keys", got)
+		}
+	})
+}
+
 func TestPiPrepareHonoursExistingAgentDirOverride(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
