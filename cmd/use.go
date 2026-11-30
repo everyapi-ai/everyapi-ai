@@ -60,13 +60,13 @@ FLAGS
                          '--model default' (the first entry in claude's picker)
                          leaves claude on its own default, which follows the
                          newest Opus the key can route instead of pinning one
-                         version. claude, codex, opencode and grok remember
-                         the choice and reuse it without asking; only their first
-                         launch, or one whose remembered model this key can no
-                         longer route, opens EveryAPI's picker, where
+                         version. Every model-selected tool remembers the
+                         choice per tool and reuses it without asking; only its
+                         first launch, or one whose remembered model this key
+                         can no longer route, opens EveryAPI's picker, where
                          unavailable Claude models stay visible but disabled.
-                         Every other model-selected tool remembers nothing and
-                         opens its picker on each interactive launch.
+                         A model set through the tool's own model environment
+                         variable wins for that launch and is not remembered.
                          A bare --model (no value) reopens that picker on
                          demand, along with the reasoning-level step.
                          grok receives the validated selection through its own
@@ -352,7 +352,12 @@ func use(args []string, persistModelSelection bool) error {
 	}
 
 	// Resolve the upstream model for tools EveryAPI picks for (Hermes, Qwen Code, and Kimi Code). Sets t.ModelEnv in this process so the tool's prepareFn reads it when generating its config. Runs after the relay-key probe so we don't prompt for a model only to bail on a dead key, and uses the relay key (not the management token) so the catalog is scoped to what this key/group can actually reach. No-op for claude/codex/grok (ModelEnv == "").
-	if err := resolveToolModelFromCatalog(t, relayCatalog, catalogErr, model); err != nil {
+	// Loaded here rather than at the managed boot-model step below because the ModelEnv picker reuses and persists its answer in the same settings.json.
+	settings, err := config.LoadSettings()
+	if err != nil {
+		return err
+	}
+	if err := resolveRememberedToolModelFromCatalog(t, settings, relayCatalog, catalogErr, model, pickModel, persistModelSelection); err != nil {
 		return err
 	}
 
@@ -405,11 +410,7 @@ func use(args []string, persistModelSelection bool) error {
 	var relayHops []string
 	var modelCatalogProxyStop func()
 
-	// Boot-model selection for the clients that choose a model themselves. Loaded here rather than at the yolo prompt further down because the catalogue the tool is handed depends on it: the chosen model is sorted to position 0, which is where a client that picks for itself looks.
-	settings, err := config.LoadSettings()
-	if err != nil {
-		return err
-	}
+	// Boot-model selection for the clients that choose a model themselves. Resolved here rather than at the yolo prompt further down because the catalogue the tool is handed depends on it: the chosen model is sorted to position 0, which is where a client that picks for itself looks.
 	interactive := cliprompt.IsInteractive()
 	bootModel := ""
 	if managedBootPickerNeeded(t, extraArgs) && !claudeOwnsBootModel(t, extraArgs, model, pickModel) {
@@ -1586,8 +1587,25 @@ func resolveToolModel(t *tools.Tool, creds *config.Credentials, relayKey, modelF
 }
 
 func resolveToolModelFromCatalog(t *tools.Tool, catalog []api.RelayModel, catalogErr error, modelFlag string) error {
+	return resolveRememberedToolModelFromCatalog(t, nil, catalog, catalogErr, modelFlag, false, false)
+}
+
+// resolveRememberedToolModelFromCatalog is resolveToolModelFromCatalog with the same memory resolveRememberedModelWithPersistence gives the managed-picker clients: an explicit --model is remembered, a remembered model that is still routable for this key and group is reused without prompting (interactively too), one that is not is dropped and re-picked, and a bare --model (pickModel) reopens the picker on purpose. A nil settings remembers nothing. An env override of t.ModelEnv is honoured for this launch but never written back, because it belongs to the caller's environment rather than to a choice made here.
+func resolveRememberedToolModelFromCatalog(
+	t *tools.Tool,
+	settings *config.Settings,
+	catalog []api.RelayModel,
+	catalogErr error,
+	modelFlag string,
+	pickModel, persistSelection bool,
+) error {
 	if t.ModelEnv == "" {
 		return nil
+	}
+	remember := func(model string) {
+		if settings != nil && persistSelection {
+			persistToolModel(settings, t.Name, model)
+		}
 	}
 	if modelFlag != "" {
 		if catalogErr != nil {
@@ -1596,6 +1614,7 @@ func resolveToolModelFromCatalog(t *tools.Tool, catalog []api.RelayModel, catalo
 		if !slices.Contains(chatModelsForTool(catalog, t), modelFlag) {
 			return fmt.Errorf("model %q is not available through the %s endpoint for this relay key/group", modelFlag, t.RequiredEndpoint)
 		}
+		remember(modelFlag)
 		return os.Setenv(t.ModelEnv, modelFlag)
 	}
 	if current := strings.TrimSpace(os.Getenv(t.ModelEnv)); current != "" {
@@ -1607,28 +1626,40 @@ func resolveToolModelFromCatalog(t *tools.Tool, catalog []api.RelayModel, catalo
 		}
 		return nil // explicit env override; respect it
 	}
-	if !cliprompt.IsInteractive() {
-		if catalogErr != nil {
-			return fmt.Errorf("could not resolve a model for %s from the live catalog (%w); pass --model <id> to select one explicitly", t.ExecName, catalogErr)
-		}
-		models := chatModelsForTool(catalog, t)
-		if len(models) == 0 {
-			return fmt.Errorf("no chat-capable models are reachable for %s with this key/group; add a compatible channel or pass --model <id>", t.ExecName)
-		}
-		return os.Setenv(t.ModelEnv, preferredToolModel(t, models))
-	}
 	if catalogErr != nil {
 		return fmt.Errorf("could not resolve a model for %s from the live catalog (%w); pass --model <id> to select one explicitly", t.ExecName, catalogErr)
 	}
 	models := chatModelsForTool(catalog, t)
-	preferred := ""
-	if len(models) > 0 {
+	remembered := ""
+	if settings != nil {
+		remembered = settings.ToolModel(t.Name)
+	}
+	// A remembered model the account can no longer route is dropped rather than pinned: the key may have moved group, or the model may be gone.
+	if remembered != "" && !slices.Contains(models, remembered) {
+		remembered = ""
+		remember("")
+	}
+	if remembered != "" && !pickModel {
+		return os.Setenv(t.ModelEnv, remembered)
+	}
+	if !cliprompt.IsInteractive() {
+		if len(models) == 0 {
+			return fmt.Errorf("no chat-capable models are reachable for %s with this key/group; add a compatible channel or pass --model <id>", t.ExecName)
+		}
+		if remembered != "" {
+			return os.Setenv(t.ModelEnv, remembered)
+		}
+		return os.Setenv(t.ModelEnv, preferredToolModel(t, models))
+	}
+	preferred := remembered
+	if preferred == "" && len(models) > 0 {
 		preferred = preferredToolModel(t, models)
 	}
 	selected, err := pickManagedModelForTool(t, catalog, preferred)
 	if err != nil {
 		return err
 	}
+	remember(selected)
 	return os.Setenv(t.ModelEnv, selected)
 }
 

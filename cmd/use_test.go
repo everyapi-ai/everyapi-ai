@@ -327,12 +327,12 @@ func TestUseUsageDocumentsGrok(t *testing.T) {
 		t.Fatal("use help does not explain the disabled-model picker")
 	}
 	// The reuse rule and its escape hatch are the two halves of one contract: without the second sentence the help reads as "you can never see the greyed-out rows again".
-	if !strings.Contains(useUsage, "claude, codex, opencode and grok remember") {
-		t.Fatal("use help does not say which clients reuse a remembered model without asking")
+	if !strings.Contains(useUsage, "Every model-selected tool remembers the") {
+		t.Fatal("use help does not say that model-selected tools reuse a remembered model without asking")
 	}
-	// Naming the four is what keeps the rule from reading as a promise the ModelEnv tools do not keep: they persist nothing, so their picker opens every interactive launch.
-	if !strings.Contains(useUsage, "Every other model-selected tool remembers nothing") {
-		t.Fatal("use help does not say the remaining model-selected tools remember nothing")
+	// The ModelEnv tools also honour their own model environment variable, which wins for one launch without being saved; the help has to say so or an env override would read as a choice that sticks.
+	if !strings.Contains(useUsage, "variable wins for that launch and is not remembered") {
+		t.Fatal("use help does not say an environment override is not remembered")
 	}
 	if !strings.Contains(useUsage, "A bare --model (no value) reopens that") {
 		t.Fatal("use help does not document how to reopen the picker on demand")
@@ -876,6 +876,82 @@ func TestResolveToolModelFromCatalogAcceptsAlternativeEndpoint(t *testing.T) {
 	if got := os.Getenv(tool.ModelEnv); got != "responses-only" {
 		t.Fatalf("%s = %q, want responses-only", tool.ModelEnv, got)
 	}
+}
+
+func TestResolveRememberedToolModelFromCatalog(t *testing.T) {
+	pi := tools.Registry["pi"]
+	catalog := []api.RelayModel{
+		{ID: "deepseek-v4-flash", SupportedEndpointTypes: []string{"openai"}},
+		{ID: "glm-5.3", SupportedEndpointTypes: []string{"openai"}},
+	}
+	resolve := func(t *testing.T, s *config.Settings, flag string, pick bool) string {
+		t.Helper()
+		if err := resolveRememberedToolModelFromCatalog(pi, s, catalog, nil, flag, pick, true); err != nil {
+			t.Fatal(err)
+		}
+		return os.Getenv(pi.ModelEnv)
+	}
+
+	t.Run("an explicit flag is remembered", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		t.Setenv(pi.ModelEnv, "")
+		s := &config.Settings{}
+		if got := resolve(t, s, "glm-5.3", false); got != "glm-5.3" {
+			t.Fatalf("%s = %q, want glm-5.3", pi.ModelEnv, got)
+		}
+		reloaded, err := config.LoadSettings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reloaded.ToolModel("pi") != "glm-5.3" {
+			t.Fatalf("selection was not persisted: %#v", reloaded.ToolModels)
+		}
+	})
+
+	t.Run("a remembered model is reused instead of the catalogue's first", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		t.Setenv(pi.ModelEnv, "")
+		s := &config.Settings{ToolModels: map[string]string{"pi": "glm-5.3"}}
+		if got := resolve(t, s, "", false); got != "glm-5.3" {
+			t.Fatalf("%s = %q, want the remembered glm-5.3", pi.ModelEnv, got)
+		}
+	})
+
+	t.Run("a remembered model the account lost is dropped", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		t.Setenv(pi.ModelEnv, "")
+		s := &config.Settings{ToolModels: map[string]string{"pi": "gpt-gone"}}
+		if got := resolve(t, s, "", false); got != "deepseek-v4-flash" {
+			t.Fatalf("%s = %q, want the catalogue's first model", pi.ModelEnv, got)
+		}
+		if s.ToolModel("pi") != "" {
+			t.Fatalf("stale memory = %q, want it cleared", s.ToolModel("pi"))
+		}
+	})
+
+	t.Run("an environment override is honoured but not remembered", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		t.Setenv(pi.ModelEnv, "glm-5.3")
+		s := &config.Settings{ToolModels: map[string]string{"pi": "deepseek-v4-flash"}}
+		if got := resolve(t, s, "", false); got != "glm-5.3" {
+			t.Fatalf("%s = %q, want the env override", pi.ModelEnv, got)
+		}
+		if s.ToolModel("pi") != "deepseek-v4-flash" {
+			t.Fatalf("memory = %q, want the env override left out of it", s.ToolModel("pi"))
+		}
+	})
+
+	t.Run("without persistence the choice is used but not saved", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		t.Setenv(pi.ModelEnv, "")
+		s := &config.Settings{}
+		if err := resolveRememberedToolModelFromCatalog(pi, s, catalog, nil, "glm-5.3", false, false); err != nil {
+			t.Fatal(err)
+		}
+		if s.ToolModel("pi") != "" {
+			t.Fatalf("memory = %q, want nothing saved for a non-persisting launch", s.ToolModel("pi"))
+		}
+	})
 }
 
 func TestResolveToolModelFromCatalogAcceptsChatCompletionsBridge(t *testing.T) {
