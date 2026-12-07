@@ -109,7 +109,7 @@ func TestClaudeInstallerUsesTheChinaMirrorFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantUnix := "curl -fsSL --connect-timeout 5 https://claude.ai/install.sh | bash || curl -fsSL https://dl.everyapi.ai/claude-code/install.sh | bash"
+	wantUnix := `curl -fsSL --connect-timeout 5 https://claude.ai/install.sh | (s=$(cat); case "$s" in '#!'*) printf '%s\n' "$s" | bash ;; *) echo 'claude.ai/install.sh did not return an installer script; using the EveryAPI mirror' >&2; exit 1 ;; esac) || curl -fsSL https://dl.everyapi.ai/claude-code/install.sh | bash`
 	if tool.InstallCmd != wantUnix {
 		t.Errorf("claude InstallCmd = %q, want %q", tool.InstallCmd, wantUnix)
 	}
@@ -119,6 +119,77 @@ func TestClaudeInstallerUsesTheChinaMirrorFallback(t *testing.T) {
 	}
 	if !reflect.DeepEqual(tool.InstallCmdWindows, wantWindows) {
 		t.Errorf("claude InstallCmdWindows = %q, want %q", tool.InstallCmdWindows, wantWindows)
+	}
+}
+
+// claude.ai serves blocked regions an HTTP 200 HTML page, which `curl -f` lets through. The Unix installer must recognize that the official response is not a script, keep the page away from bash, and still reach the mirror; a real official script must keep running without touching the mirror.
+func TestClaudeUnixInstallerSkipsNonScriptOfficialResponse(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell installer")
+	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+	tool, err := Lookup("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct {
+		official   string
+		wantMarker string
+		wantStderr string
+	}{
+		"region page": {
+			official:   `<!DOCTYPE html><html lang="en"><title>App unavailable in region</title></html>`,
+			wantMarker: "mirror",
+			wantStderr: "did not return an installer script",
+		},
+		"official script": {
+			official:   "#!/bin/sh\necho official > \"$MARKER\"\n",
+			wantMarker: "official",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			official := filepath.Join(dir, "official")
+			if err := os.WriteFile(official, []byte(tc.official), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			mirror := filepath.Join(dir, "mirror")
+			if err := os.WriteFile(mirror, []byte("#!/bin/sh\necho mirror > \"$MARKER\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			fakeCurl := "#!/bin/sh\nfor a; do last=$a; done\ncase \"$last\" in\n  https://claude.ai/*) cat \"$FAKE_OFFICIAL\" ;;\n  https://dl.everyapi.ai/*) cat \"$FAKE_MIRROR\" ;;\n  *) exit 22 ;;\nesac\n"
+			if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(fakeCurl), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(dir, "marker")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("FAKE_OFFICIAL", official)
+			t.Setenv("FAKE_MIRROR", mirror)
+			t.Setenv("MARKER", marker)
+
+			cmd := buildInstallCommand(installCommandForOS(tool, runtime.GOOS), runtime.GOOS)
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("installer failed: %v; stderr: %s", err, stderr.String())
+			}
+			got, err := os.ReadFile(marker)
+			if err != nil {
+				t.Fatalf("no installer ran: %v; stderr: %s", err, stderr.String())
+			}
+			if strings.TrimSpace(string(got)) != tc.wantMarker {
+				t.Fatalf("installer that ran = %q, want %q", strings.TrimSpace(string(got)), tc.wantMarker)
+			}
+			if strings.Contains(stderr.String(), "syntax error") || strings.Contains(stderr.String(), "<!DOCTYPE") {
+				t.Fatalf("official response reached bash: %s", stderr.String())
+			}
+			if tc.wantStderr != "" && !strings.Contains(stderr.String(), tc.wantStderr) {
+				t.Fatalf("stderr = %q, want it to contain %q", stderr.String(), tc.wantStderr)
+			}
+		})
 	}
 }
 
