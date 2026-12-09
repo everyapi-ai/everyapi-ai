@@ -929,6 +929,8 @@ var Registry = map[string]*Tool{
 // toolAliases maps an accepted command name to the registry entry it launches. An alias is not listed by Names, so pickers and `doctor` show each tool once.
 var toolAliases = map[string]string{
 	"gemini": "antigravity",
+	// The Antigravity binary itself is `agy`, so users naturally type the name they run it by.
+	"agy": "antigravity",
 }
 
 // Lookup returns the tool entry for `name`, or an error listing the supported names. cmd/use.go renders that error directly to the user.

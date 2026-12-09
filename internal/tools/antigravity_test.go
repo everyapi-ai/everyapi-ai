@@ -29,7 +29,7 @@ func TestAntigravityEntryLaunchesNativeCLI(t *testing.T) {
 
 // `everyapi use gemini` is the Antigravity launcher under its familiar name, not Google's separate Gemini CLI. #845 made it so and a later registry rewrite split the two again, which sent `use gemini` to Gemini CLI's own sign-in dialog.
 func TestGeminiIsAliasOfAntigravity(t *testing.T) {
-	for _, name := range []string{"gemini", "Gemini", "GEMINI"} {
+	for _, name := range []string{"gemini", "Gemini", "GEMINI", "agy", "AGY"} {
 		tool, err := Lookup(name)
 		if err != nil {
 			t.Fatalf("Lookup(%q): %v", name, err)
