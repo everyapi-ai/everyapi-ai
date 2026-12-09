@@ -366,7 +366,7 @@ func TestUseUsageAndModelSelectionIncludeOpenCode(t *testing.T) {
 func TestEveryThirdPartyCLIHasManagedModelSelection(t *testing.T) {
 	for _, name := range []string{
 		"aider", "cline", "codex", "continue", "copilot", "crush", "droid",
-		"forge", "goose", "grok", "hermes", "kimi-code", "kilo", "llxprt",
+		"antigravity", "forge", "goose", "grok", "hermes", "kimi-code", "kilo", "llxprt",
 		"openclaw", "opencode", "openhands", "pi", "qwen-code", "vibe",
 	} {
 		tool, err := tools.Lookup(name)
@@ -380,7 +380,7 @@ func TestEveryThirdPartyCLIHasManagedModelSelection(t *testing.T) {
 }
 
 func TestManagedBootPickerSkipsThirdPartyMetadataCommands(t *testing.T) {
-	for _, name := range []string{"codex", "grok", "opencode"} {
+	for _, name := range []string{"antigravity", "codex", "grok", "opencode"} {
 		tool := tools.Registry[name]
 		if managedBootPickerNeeded(tool, []string{"--help"}) {
 			t.Errorf("%s --help unexpectedly needs a model picker", name)
@@ -590,18 +590,6 @@ func TestNativeLaunchEnvExposesTheCurrentEveryAPIExecutable(t *testing.T) {
 	}
 	if got := env["EVERYAPI_CLI_PATH"]; got != want {
 		t.Fatalf("EVERYAPI_CLI_PATH = %q, want current executable %q", got, want)
-	}
-
-	antigravity, err := tools.Lookup("antigravity")
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err = nativeLaunchEnv(antigravity)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := env[tools.CLIPathEnvironment]; got != want {
-		t.Fatalf("Antigravity %s = %q, want current executable %q", tools.CLIPathEnvironment, got, want)
 	}
 }
 
@@ -1783,6 +1771,13 @@ func TestSortLaunchModelsPutsTheChoiceFirst(t *testing.T) {
 	sortLaunchModels(tools.Registry["grok"], models, "")
 	if got := ids(models); got[0] != "grok-4" {
 		t.Fatalf("grok order = %v, want its own model first", got)
+	}
+
+	// OpenAI-family channels advertise the Gemini wire too, so agy's launch catalogue carries claude-* and others; agy boots on the head, which must be a gemini-* model.
+	models = append(catalog(), tools.Model{ID: "gemini-4-neon-high"})
+	sortLaunchModels(tools.Registry["antigravity"], models, "")
+	if got := ids(models); got[0] != "gemini-4-neon-high" {
+		t.Fatalf("antigravity order = %v, want a gemini-* model first", got)
 	}
 
 	// codex has no native-prefix tier — only the choice is privileged.

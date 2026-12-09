@@ -112,14 +112,14 @@ everyapi computer hotkey --app com.apple.TextEdit --window-index 0 --key cmd+a
 
 ### `everyapi use <tool>` —— サードパーティ CLI に exec（EveryAPI ゲートウェイを指す）
 
-この CLI を入れる最大の理由です。対応するコーディングクライアントを EveryAPI 経由で設定・起動します。ネイティブ統合（`antigravity`、`librefang`）は各自の認証パスを保ち、コピーされた relay key を受け取ることはありません。
+この CLI を入れる最大の理由です。対応するコーディングクライアントを EveryAPI 経由で設定・起動します。ネイティブ統合（`librefang`）は独自の認証パスを保ち、コピーされた relay key を受け取ることはありません。
 
 ```bash
 everyapi use claude            # Claude Code → EveryAPI
 everyapi use codex             # OpenAI Codex CLI → EveryAPI
 everyapi use opencode          # OpenCode → プロセススコープの EveryAPI provider
 everyapi use gemini            # = everyapi use antigravity
-everyapi use antigravity       # Antigravity（ネイティブ Google 認証とルーティング）
+everyapi use antigravity       # Antigravity CLI（agy）→ EveryAPI Gemini API
 everyapi use aider             # Aider → EveryAPI（モデルを選択）
 everyapi use goose             # Goose CLI → EveryAPI（モデルを選択）
 everyapi use crush             # Crush CLI → 隔離された EveryAPI モデルカタログ
@@ -145,7 +145,6 @@ everyapi use deepseek-harness  # DeepSeek Harness web UI（dsh）→ provider �
 everyapi use hermes --model gpt-5.1      # モデルを固定してピッカーをスキップ
 everyapi use claude                      # 既定は API キールーティング
 everyapi use codex                       # api.openai.com のまま
-everyapi use antigravity                 # Google 公式 Origin のまま
 everyapi use claude --transparent         # 透過を有効化：connector 経由で api.anthropic.com
 everyapi use                             # 引数なし → インストール済みツールの対話ピッカー
 ```
@@ -156,7 +155,7 @@ everyapi use                             # 引数なし → インストール�
 |---|---|
 | claude | env：`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`；ゲートウェイ探索によるライブ互換モデル |
 | codex | env：`OPENAI_API_KEY` + セッション保持用の永続 EveryAPI `CODEX_HOME` + ライフサイクル連動の `--profile` と key スコープのモデルカタログ（codex は `OPENAI_BASE_URL` ではなく設定でルーティング） |
-| antigravity | ネイティブ Antigravity ランチャー（`agy`） |
+| antigravity | 環境変数 `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`。このセッション限りの `--settings` で API キーモードを有効にし、Gemini API で利用できるカタログのモデルを登録 |
 | aider | OpenAI 互換 env に加えて `openai/<model>` の LiteLLM モデル名前空間 |
 | goose | `GOOSE_PROVIDER=openai`、`GOOSE_MODEL`、`OPENAI_API_KEY`、`OPENAI_BASE_URL` |
 | crush | プロセススコープの `CRUSH_GLOBAL_CONFIG`；key は env から参照、モデルカタログはライブ生成 |
@@ -188,7 +187,7 @@ everyapi use                             # 引数なし → インストール�
 
 **モデル選択**：起動時に EveryAPI は選択された relay key/group で利用可能なライブカタログを取得し、非互換のメディア/embedding プロトコルを除外し、そのスナップショットをルーティング先クライアントのネイティブセレクタに注入します。Claude Code、Codex、Qwen Code、Kimi Code では `/model` を、Grok では `/model`/`models` を、Hermes では `hermes model` を使ってください。Claude 以外のモデル ID は内部的に Claude 互換エイリアスで表現されますが、表示と上流送信は実 ID で行われます。
 
-`ModelEnv` 契約を持つツール（Aider、Goose、Crush、Cline、OpenClaw、Continue、Kilo、Pi、Vibe、GitHub Copilot CLI、Factory Droid、OpenHands、ForgeCode、LLxprt、Hermes、Qwen Code、Kimi Code）は EveryAPI のピッカーを開きます。`--model <id>` を渡すとスキップできます。非対話実行では EveryAPI が決定的に最初の互換モデルを使います。素の claude/codex/grok は自前の起動モデル挙動を保ちます。`antigravity` は Google 認証でネイティブ `agy` を起動し、`librefang` は自社の EveryAPI 資格情報プロセスを使います。`pi-web`、`open-webui`、`deepseek-harness` はブラウザ UI を提供します。EveryAPI が provider と互換カタログ全体を事前に登録するので、モデルはターミナルのピッカーではなくその UI 内で選びます。
+`ModelEnv` 契約を持つツール（Aider、Goose、Crush、Cline、OpenClaw、Continue、Kilo、Pi、Vibe、GitHub Copilot CLI、Factory Droid、OpenHands、ForgeCode、LLxprt、Hermes、Qwen Code、Kimi Code）は EveryAPI のピッカーを開きます。`--model <id>` を渡すとスキップできます。非対話実行では EveryAPI が決定的に最初の互換モデルを使います。素の claude/codex/grok は自前の起動モデル挙動を保ちます。`antigravity` はGemini API で利用できるカタログのモデルを agy 内に登録し、`/model` で切り替えられます。`librefang` は自社の EveryAPI 資格情報プロセスを使います。`pi-web`、`open-webui`、`deepseek-harness` はブラウザ UI を提供します。EveryAPI が provider と互換カタログ全体を事前に登録するので、モデルはターミナルのピッカーではなくその UI 内で選びます。
 
 **reasoning level**：モデルの次に、`everyapi use codex` と `everyapi use pi` はどの reasoning level で起動するかを尋ね、その答えを次回のために記憶します —— 一度尋ねたら以降は確認なしで再利用され、後述の安全設定と同じ扱いです。両クライアントで条件が異なるのは、知っている情報が違うためです。Codex は自前のバンドルカタログがそのモデルに対して公開する段階（`low` … `ultra`。モデルごとに異なり、`gpt-5.6-sol` は `ultra` まで、`gpt-5.5` は `xhigh` まで）を読み、選択を `model_reasoning_effort` として受け取ります。この件でゲートウェイに問い合わせることはないので、Codex が知らないモデルにはこのステップが出ません。Pi は custom provider 向けのモデル別テーブルを持たないため、ゲートウェイがそのモデルは effort を受け付けると確認済みの場合（`/v1/models` の `supports_thinking`）にのみ表示されます。選択肢は `off` … `high` で、`defaultThinkingLevel` として受け取られます。現在のモデルが提供しない記憶済みレベルは固定せずに破棄されます。この機能の出荷後の初回起動では、カーソルは Codex が永続 home にすでに持っていた effort 上から始まるので、既定のまま確定すれば何も変わりません。両クライアントのセッション内コントロール —— Codex の `/model`、pi の shift+tab —— はそのまま残り、起動をまたぐ選択はランチャーが保持します。Codex の生成 profile と Pi の隔離 home は終了時に削除されるためです。
 
@@ -206,7 +205,7 @@ everyapi use                             # 引数なし → インストール�
 
 透過モードは、サードパーティの Base URL を設定する代わりに、対応クライアントをベンダー公式の API Origin に留めます。Codex では既定ですが、Claude Code は既定で API キー注入を使います。公式 Origin のクライアントが透過モードのプレースホルダーを無効なサブスクリプション認証として解釈することがあるためです。Claude Code で有効にするには `--transparent` を渡してください。CLI はランダムな loopback ポートで一時的な HTTP CONNECT proxy を起動し、実行ごとに CA を生成します（その秘密鍵はメモリ内のみ）。子プロセスには proxy URL、公開 CA バンドル、秘密でないプレースホルダー資格情報だけが渡されます。登録済みモデルルートはローカルで復号され、実際の relay key を付けて EveryAPI にリレーされます。他の HTTPS ホストは素の CONNECT パススルーです。保護されたモデルプレフィックス配下の未知パスはブロックされ、リレー失敗時にベンダーへフォールバックすることはありません。
 
-Claude Code と Codex CLI で検証済みです。Codex は connector が既定で有効で、Claude Code は `--transparent` が必要です。ネイティブの Antigravity と LibreFang は connector をバイパスします。その他の登録済みツールは文書化された注入/設定パスを使うため、非対応ツールに明示的に `--transparent` を渡すと明確に失敗します。
+Claude Code と Codex CLI で検証済みです。Codex は connector が既定で有効で、Claude Code は `--transparent` が必要です。ネイティブの LibreFang は connector をバイパスします。その他の登録済みツールは文書化された注入/設定パスを使うため、非対応ツールに明示的に `--transparent` を渡すと明確に失敗します。
 
 `--sanitize` は透過モードと競合せず組み合わさります：connector は sanitizer 経由でリレーするため（子プロセス → connector → sanitizer → ゲートウェイ）、マスキングと Claude のリカバリ応答ガードはどちらの起動パスでも有効です。
 

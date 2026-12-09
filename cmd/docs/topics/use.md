@@ -39,7 +39,7 @@ kimi-code   hermes      librefang
 open-webui  pi-web      deepseek-harness
 ```
 
-`gemini` is an alias of `antigravity`: both launch the native `agy` client. `antigravity` and `librefang` are native integrations: they keep their own authentication path and never receive a copied relay key. `open-webui`, `pi-web`, and `deepseek-harness` serve a browser UI — EveryAPI registers the provider and the whole compatible catalog up front, and the model is chosen inside that UI rather than by a terminal picker.
+`gemini` and `agy` are aliases of `antigravity`: all three launch the `agy` client routed through EveryAPI's native Gemini API, with every catalog model the gateway serves over the Gemini API registered for that session only (`/model` inside agy switches between them). `librefang` is a native integration: it keeps its own authentication path and never receives a copied relay key. `open-webui`, `pi-web`, and `deepseek-harness` serve a browser UI — EveryAPI registers the provider and the whole compatible catalog up front, and the model is chosen inside that UI rather than by a terminal picker.
 
 Provider names are not tool names. Use `qwen-code` and `kimi-code` for those vendors' official clients; to reach a provider's models from some other client, select them from that client's live catalog.
 

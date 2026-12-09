@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
-func TestAntigravityEntryLaunchesNativeCLI(t *testing.T) {
+func TestAntigravityEntryRoutesThroughGateway(t *testing.T) {
 	tool, err := Lookup("antigravity")
 	if err != nil {
 		t.Fatal(err)
@@ -16,14 +18,68 @@ func TestAntigravityEntryLaunchesNativeCLI(t *testing.T) {
 	if tool.YoloFlag != "--dangerously-skip-permissions" {
 		t.Errorf("YoloFlag = %q", tool.YoloFlag)
 	}
-	if !tool.Native {
-		t.Fatal("agy must launch natively without resolving an EveryAPI relay key")
+	if tool.Native {
+		t.Fatal("agy must resolve an EveryAPI relay key like Claude Code, not keep its own Google sign-in")
+	}
+	if tool.RequiredEndpoint != "gemini" {
+		t.Fatalf("RequiredEndpoint = %q, want gemini: agy speaks the native Gemini API", tool.RequiredEndpoint)
 	}
 	if tool.SupportsTransparent() {
-		t.Fatal("native agy must not receive the EveryAPI transparent connector")
+		t.Fatal("agy has no verified transparent adapter")
 	}
-	if env := tool.Env("https://api.everyapi.ai", "secret-relay-key"); len(env) != 0 {
-		t.Fatalf("native agy must not receive gateway credentials: %#v", env)
+}
+
+// agy's built-in model ids are not EveryAPI catalogue ids, so the session must boot on a catalogue model registered through customModelsConfig. Everything travels through --settings, which agy applies to the session only; a written settings.json would leak API-key mode into the user's direct `agy` runs.
+func TestAntigravityPrepareRegistersCatalogModelsForTheSessionOnly(t *testing.T) {
+	tool, err := Lookup("antigravity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra, err := tool.PrepareWithModels("https://api.everyapi.ai", "secret-relay-key", []Model{
+		{ID: "gemini-4-neon-high"}, {ID: "gemini-4-neon-low"}, {ID: "gemini-4-neon-high"}, {ID: " "},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := TakePreparedArgs(extra)
+	if len(extra) != 0 {
+		t.Fatalf("prepare must not add env beyond the argv marker: %#v", extra)
+	}
+	if len(args) != 4 || args[0] != "--settings" || args[2] != "--model" || args[3] != "gemini-4-neon-high" {
+		t.Fatalf("args = %q, want [--settings <inline json> --model gemini-4-neon-high]", args)
+	}
+	if strings.Contains(args[1], "secret-relay-key") {
+		t.Fatal("the relay key must stay in GEMINI_API_KEY, never in argv")
+	}
+	var settings struct {
+		ModelProvider      string  `json:"modelProvider"`
+		Model              *string `json:"model"`
+		CustomModelsConfig struct {
+			CustomModels map[string]struct {
+				ModelName string `json:"modelName"`
+				Label     string `json:"label"`
+			} `json:"customModels"`
+		} `json:"customModelsConfig"`
+	}
+	if err := json.Unmarshal([]byte(args[1]), &settings); err != nil {
+		t.Fatalf("settings %q: %v", args[1], err)
+	}
+	if settings.ModelProvider != "gemini" {
+		t.Errorf("modelProvider = %q, want gemini", settings.ModelProvider)
+	}
+	// agy cannot resolve a custom model selected through the settings key; the flag above is the only working selector.
+	if settings.Model != nil {
+		t.Errorf("settings must not carry model, got %q", *settings.Model)
+	}
+	custom := settings.CustomModelsConfig.CustomModels
+	if len(custom) != 2 {
+		t.Fatalf("customModels = %#v, want the two distinct ids", custom)
+	}
+	for _, id := range []string{"gemini-4-neon-high", "gemini-4-neon-low"} {
+		entry := custom[id]
+		if entry.ModelName != "gemini-api://"+id || entry.Label != id {
+			t.Errorf("customModels[%q] = %#v", id, entry)
+		}
 	}
 }
 

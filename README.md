@@ -133,14 +133,14 @@ The coordinate path requires a real on-screen window ID and dynamically resolves
 
 ### `everyapi use <tool>` — exec into a third-party CLI (pointed at the EveryAPI gateway)
 
-The main reason to install this CLI. It configures and launches supported coding clients through EveryAPI. Native integrations (`antigravity`, `librefang`) keep their own authentication path and never receive a copied relay key.
+The main reason to install this CLI. It configures and launches supported coding clients through EveryAPI. The native integration (`librefang`) keeps its own authentication path and never receives a copied relay key.
 
 ```bash
 everyapi use claude            # Claude Code → EveryAPI
 everyapi use codex             # OpenAI Codex CLI → EveryAPI
 everyapi use opencode          # OpenCode → process-scoped EveryAPI provider
 everyapi use gemini            # = everyapi use antigravity
-everyapi use antigravity       # Antigravity (native Google auth and routing)
+everyapi use antigravity       # Antigravity CLI (agy) → EveryAPI Gemini API
 everyapi use aider             # Aider → EveryAPI (pick a model)
 everyapi use goose             # Goose CLI → EveryAPI (pick a model)
 everyapi use crush             # Crush CLI → isolated EveryAPI catalog
@@ -166,7 +166,6 @@ everyapi use deepseek-harness  # DeepSeek Harness web UI (dsh) → generated pro
 everyapi use hermes --model gpt-5.1      # pin the model, skip the picker
 everyapi use claude                      # API-key routing by default
 everyapi use codex                       # stays on api.openai.com
-everyapi use antigravity                 # stays on Google's official origin
 everyapi use claude --transparent         # opt in: stay on api.anthropic.com via connector
 everyapi use                             # no arg → interactive picker over installed tools
 ```
@@ -179,7 +178,7 @@ Each tool uses different conventions; the CLI remembers them:
 |---|---|
 | claude | env: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`; live compatible models through gateway discovery |
 | codex | env: `OPENAI_API_KEY` + persistent EveryAPI `CODEX_HOME` for sessions + lifecycle-bound `--profile` and key-scoped model catalog (codex routes via config, not `OPENAI_BASE_URL`) |
-| antigravity | native Antigravity launcher (`agy`) |
+| antigravity | env: `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`; session-only `--settings` enabling API-key mode with the catalog models served over the Gemini API |
 | aider | OpenAI-compatible env plus `openai/<model>` LiteLLM model namespace |
 | goose | `GOOSE_PROVIDER=openai`, `GOOSE_MODEL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` |
 | crush | process-scoped `CRUSH_GLOBAL_CONFIG`; key referenced from env, live model catalog generated |
@@ -211,7 +210,7 @@ A key already cached from an earlier launch keeps being used — that lookup is 
 
 **model selection**: At launch, EveryAPI fetches the live catalog available to the selected relay key/group, removes incompatible media/embedding protocols, and injects the resulting snapshot into every routed client's native selector. Use `/model` in Claude Code, Codex, Qwen Code, or Kimi Code; use Grok's `/model`/`models` entry or `hermes model` for Hermes. Non-Claude model IDs are represented internally with Claude-compatible aliases but are displayed and sent upstream under their real IDs.
 
-Tools with a `ModelEnv` contract (Aider, Goose, Crush, Cline, OpenClaw, Continue, Kilo, Pi, Vibe, GitHub Copilot CLI, Factory Droid, OpenHands, ForgeCode, LLxprt, Hermes, Qwen Code, and Kimi Code) open EveryAPI's picker; pass `--model <id>` to skip it. In a non-interactive run EveryAPI deterministically uses the first compatible model. Plain claude/codex/grok still own their boot-model behavior. `antigravity` launches native `agy` with Google authentication and `librefang` uses its first-party EveryAPI credential process. `pi-web`, `open-webui`, and `deepseek-harness` serve browser UIs: EveryAPI registers the provider and the whole compatible catalog up front, and the model is chosen inside that UI rather than by a terminal picker.
+Tools with a `ModelEnv` contract (Aider, Goose, Crush, Cline, OpenClaw, Continue, Kilo, Pi, Vibe, GitHub Copilot CLI, Factory Droid, OpenHands, ForgeCode, LLxprt, Hermes, Qwen Code, and Kimi Code) open EveryAPI's picker; pass `--model <id>` to skip it. In a non-interactive run EveryAPI deterministically uses the first compatible model. Plain claude/codex/grok still own their boot-model behavior. `antigravity` registers the catalog models served over the Gemini API inside agy, where `/model` switches between them, and `librefang` uses its first-party EveryAPI credential process. `pi-web`, `open-webui`, and `deepseek-harness` serve browser UIs: EveryAPI registers the provider and the whole compatible catalog up front, and the model is chosen inside that UI rather than by a terminal picker.
 
 **reasoning level**: After the model, `everyapi use codex` and `everyapi use pi` ask which reasoning level to launch at, and remember the answer for the next launch — asked once, then reused without prompting, the same way as the safety preferences below. The two clients are gated differently because they know different things. Codex reads the levels its own bundled catalog publishes for that model (`low` … `ultra`, which differ per model — `gpt-5.6-sol` reaches `ultra`, `gpt-5.5` stops at `xhigh`) and receives the choice as `model_reasoning_effort`; it never consults the gateway for this, so a model Codex has not heard of gets no step. Pi has no per-model table for a custom provider, so its step appears only where the gateway has verified the model takes an effort (`supports_thinking` on `/v1/models`); it is offered `off` … `high` and receives the choice as `defaultThinkingLevel`. A remembered level the current model does not offer is dropped rather than pinned, and on the first launch after this shipped the cursor starts on the effort Codex already had in its persistent home, so accepting the default changes nothing. Both clients keep their own in-session controls — Codex's `/model`, pi's shift+tab — while the launcher retains the cross-launch choice because Codex's generated profile and Pi's isolated home are removed at exit.
 
@@ -231,7 +230,7 @@ Provider names are not CLI names: use `qwen-code` or `kimi-code` for those vendo
 
 Transparent mode keeps supported clients on their vendor's official API origin instead of setting a third-party Base URL. It is the default for Codex; Claude Code uses API-key injection by default because its official-origin client can treat the connector placeholder as subscription auth. Pass `--transparent` to opt Claude into the connector. The CLI starts an ephemeral HTTP CONNECT proxy on a random loopback port, creates a per-run CA whose private key stays in memory, and gives the child only the proxy URL, public CA bundle, and a non-secret placeholder credential. Registered model routes are decrypted locally and relayed to EveryAPI with the real relay key; other HTTPS hosts use raw CONNECT passthrough. An unknown path beneath a protected model prefix is blocked, and a relay failure never falls back to the vendor.
 
-Verified against Claude Code and Codex CLI. Codex defaults to the connector; Claude requires explicit `--transparent`. Native Antigravity and LibreFang bypass the connector; the other registered tools use their documented injected/configured path, so an explicit unsupported `--transparent` fails loudly.
+Verified against Claude Code and Codex CLI. Codex defaults to the connector; Claude requires explicit `--transparent`. Native LibreFang bypasses the connector; the other registered tools use their documented injected/configured path, so an explicit unsupported `--transparent` fails loudly.
 
 `--sanitize` composes with transparent mode rather than conflicting with it: the connector relays through the sanitizer (child → connector → sanitizer → gateway), so masking and the Claude recovery response guard apply on either launch path.
 

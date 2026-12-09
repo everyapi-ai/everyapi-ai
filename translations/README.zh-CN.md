@@ -112,14 +112,14 @@ everyapi computer hotkey --app com.apple.TextEdit --window-index 0 --key cmd+a
 
 ### `everyapi use <tool>` — exec 进第三方 CLI（指向 EveryAPI 网关）
 
-装这个 CLI 的主要理由。它会通过 EveryAPI 配置并启动受支持的编码客户端。原生接入的 `antigravity` 和 `librefang` 保留各自的认证路径，永远不会收到复制过去的 relay key。
+装这个 CLI 的主要理由。它会通过 EveryAPI 配置并启动受支持的编码客户端。原生接入的 `librefang` 保留自己的认证路径，永远不会收到复制过去的 relay key。
 
 ```bash
 everyapi use claude            # Claude Code → EveryAPI
 everyapi use codex             # OpenAI Codex CLI → EveryAPI
 everyapi use opencode          # OpenCode → 进程级 EveryAPI provider
 everyapi use gemini            # = everyapi use antigravity
-everyapi use antigravity       # Antigravity（原生 Google 认证与路由）
+everyapi use antigravity       # Antigravity CLI（agy）→ EveryAPI Gemini API
 everyapi use aider             # Aider → EveryAPI（选一个模型）
 everyapi use goose             # Goose CLI → EveryAPI（选一个模型）
 everyapi use crush             # Crush CLI → 隔离的 EveryAPI 模型目录
@@ -145,7 +145,6 @@ everyapi use deepseek-harness  # DeepSeek Harness web UI（dsh）→ 生成 prov
 everyapi use hermes --model gpt-5.1      # 锁定模型，跳过选择器
 everyapi use claude                      # 默认 API key 路由
 everyapi use codex                       # 仍请求 api.openai.com
-everyapi use antigravity                 # 仍请求 Google 官方 Origin
 everyapi use claude --transparent         # 启用透明：通过 connector 请求 api.anthropic.com
 everyapi use                             # 无参 → 交互式选择已安装的工具
 ```
@@ -156,7 +155,7 @@ everyapi use                             # 无参 → 交互式选择已安装�
 |---|---|
 | claude | env：`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`；通过网关发现实时可用的兼容模型 |
 | codex | env：`OPENAI_API_KEY` + 持久化的 EveryAPI `CODEX_HOME`（保留会话）+ 生命周期绑定的 `--profile` 与按 key 限定的模型目录（codex 走配置路由，不读 `OPENAI_BASE_URL`） |
-| antigravity | 原生 Antigravity 启动器（`agy`） |
+| antigravity | 环境变量 `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`；仅本次会话生效的 `--settings` 打开 API key 模式并注册目录中可走 Gemini API 的模型 |
 | aider | OpenAI 兼容 env，外加 `openai/<model>` 的 LiteLLM 模型命名空间 |
 | goose | `GOOSE_PROVIDER=openai`、`GOOSE_MODEL`、`OPENAI_API_KEY`、`OPENAI_BASE_URL` |
 | crush | 进程级 `CRUSH_GLOBAL_CONFIG`；key 从 env 引用，模型目录实时生成 |
@@ -188,7 +187,7 @@ everyapi use                             # 无参 → 交互式选择已安装�
 
 **模型选择**：启动时 EveryAPI 拉取所选 relay key/group 可用的实时目录，剔除不兼容的媒体/embedding 协议，把结果快照注入每个被路由客户端的原生选择器。在 Claude Code、Codex、Qwen Code、Kimi Code 里用 `/model`；Grok 用 `/model`/`models` 入口，Hermes 用 `hermes model`。非 Claude 的模型 ID 在内部用 Claude 兼容别名表示，但展示和发往上游时都用真实 ID。
 
-带 `ModelEnv` 契约的工具（Aider、Goose、Crush、Cline、OpenClaw、Continue、Kilo、Pi、Vibe、GitHub Copilot CLI、Factory Droid、OpenHands、ForgeCode、LLxprt、Hermes、Qwen Code、Kimi Code）会打开 EveryAPI 的选择器；传 `--model <id>` 可跳过。非交互运行时 EveryAPI 确定性地取第一个兼容模型。裸 claude/codex/grok 仍自己决定启动模型。`antigravity` 用 Google 认证启动原生 `agy`，`librefang` 走它自己的一方 EveryAPI 凭证流程。`pi-web`、`open-webui`、`deepseek-harness` 提供的是浏览器 UI：EveryAPI 会提前注册好 provider 与整份兼容目录，模型在那个 UI 里选，而不是走终端选择器。
+带 `ModelEnv` 契约的工具（Aider、Goose、Crush、Cline、OpenClaw、Continue、Kilo、Pi、Vibe、GitHub Copilot CLI、Factory Droid、OpenHands、ForgeCode、LLxprt、Hermes、Qwen Code、Kimi Code）会打开 EveryAPI 的选择器；传 `--model <id>` 可跳过。非交互运行时 EveryAPI 确定性地取第一个兼容模型。裸 claude/codex/grok 仍自己决定启动模型。`antigravity` 把目录中可走 Gemini API 的模型注册进 agy，在 agy 里用 `/model` 切换；`librefang` 走它自己的一方 EveryAPI 凭证流程。`pi-web`、`open-webui`、`deepseek-harness` 提供的是浏览器 UI：EveryAPI 会提前注册好 provider 与整份兼容目录，模型在那个 UI 里选，而不是走终端选择器。
 
 **reasoning level**：选完模型后，`everyapi use codex` 和 `everyapi use pi` 会问用哪个 reasoning level 启动，并记住答案供下次使用 —— 问一次，之后沿用不再提示，和下面的安全偏好同理。这两个客户端的门槛不同，因为它们掌握的信息不同。Codex 读它自带目录为该模型公布的档位（`low` … `ultra`，各模型不同 —— `gpt-5.6-sol` 到 `ultra`，`gpt-5.5` 到 `xhigh` 为止），并以 `model_reasoning_effort` 接收选择；它不会为此询问网关，所以 Codex 没听说过的模型就没有这一步。Pi 对 custom provider 没有 per-model 表，所以它这一步只在网关已确认该模型接受 effort 时出现（`/v1/models` 上的 `supports_thinking`）；给出的是 `off` … `high`，以 `defaultThinkingLevel` 接收。当前模型不提供的历史档位会被丢弃而不是硬套；这一特性上线后第一次启动时，光标停在 Codex 持久化 home 里已有的 effort 上，所以直接回车不会改变任何东西。两个客户端各自的会话内控制仍然保留 —— Codex 的 `/model`、pi 的 shift+tab —— 而跨启动的选择由启动器保管，因为 Codex 生成的 profile 和 Pi 的隔离 home 都会在退出时删除。
 
@@ -206,7 +205,7 @@ Provider 名不等于 CLI 名：这两家厂商的官方客户端请用 `qwen-co
 
 透明模式让受支持的客户端继续请求供应商官方 API Origin，而不是设置第三方 Base URL。Codex 默认启用；Claude Code 默认使用 API key 注入，因为官方 Origin 客户端可能把透明模式的占位凭证当作订阅认证。Claude Code 传 `--transparent` 才启用透明模式。CLI 会在随机 loopback 端口启动临时 HTTP CONNECT proxy，每次运行生成一张 CA，其私钥只存在于内存中；子进程只收到代理地址、公开 CA bundle 和无秘密的占位凭证。已注册的模型路径在本机解密后携带真实 relay key 转发给 EveryAPI；其它 HTTPS 域名走原样 CONNECT 直通。受保护模型前缀下的未知路径会被阻止，转发失败也绝不会回落到供应商直连。
 
-已针对 Claude Code 和 Codex CLI 验证过。Codex 默认启用透明模式，Claude Code 需要显式传 `--transparent`。原生 Antigravity 和 LibreFang 绕过 connector；其它已注册工具走各自文档化的注入/配置路径，所以对不支持的工具显式传 `--transparent` 会明确报错。
+已针对 Claude Code 和 Codex CLI 验证过。Codex 默认启用透明模式，Claude Code 需要显式传 `--transparent`。原生 LibreFang 绕过 connector；其它已注册工具走各自文档化的注入/配置路径，所以对不支持的工具显式传 `--transparent` 会明确报错。
 
 `--sanitize` 与透明模式是组合关系而非冲突：connector 会经由 sanitizer 转发（子进程 → connector → sanitizer → 网关），所以掩码与 Claude 恢复响应守卫在两条启动路径上都生效。
 

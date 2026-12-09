@@ -246,7 +246,7 @@ func TestTransparentConnectorChainsThroughRecoveryGuard(t *testing.T) {
 //
 //   - Claude supports explicit transparent mode but defaults to API-key injection;
 //   - Codex has an adapter and defaults to transparent;
-//   - tools without one (Hermes is EveryAPI-native; Antigravity and LibreFang keep their native authentication/router paths) stay direct;
+//   - tools without one (Hermes is EveryAPI-native; Antigravity is routed through the injected Gemini API path; LibreFang keeps its native authentication/router path) stay direct;
 //   - an explicit --transparent on such a tool still fails loudly, because the user asked for something that cannot be delivered.
 //
 // The resolution itself lives inline in Use; this asserts the two inputs it reads (the parser's tri-state and Tool.SupportsTransparent) agree per tool.

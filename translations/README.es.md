@@ -112,14 +112,14 @@ Una lista mantenida de apps de terminal conocidas, gestores de contraseñas, Acc
 
 ### `everyapi use <tool>` —— ejecuta un CLI de terceros apuntando a la pasarela EveryAPI
 
-Es la razón principal para instalar este CLI: configura y lanza un cliente de programación compatible a través de EveryAPI. Las integraciones nativas (`antigravity`, `librefang`) conservan su propia ruta de autenticación y no reciben una clave de relay copiada.
+Es la razón principal para instalar este CLI: configura y lanza un cliente de programación compatible a través de EveryAPI. La integración nativa (`librefang`) conserva su propia ruta de autenticación y no recibe una clave de relay copiada.
 
 ```bash
 everyapi use claude            # Claude Code → EveryAPI
 everyapi use codex             # OpenAI Codex CLI → EveryAPI
 everyapi use opencode          # OpenCode → proveedor EveryAPI con alcance de proceso
 everyapi use gemini            # = everyapi use antigravity
-everyapi use antigravity       # Antigravity (autenticación y enrutado nativos de Google)
+everyapi use antigravity       # Antigravity CLI (agy) → API Gemini de EveryAPI
 everyapi use aider             # Aider → EveryAPI (con selección de modelo)
 everyapi use goose             # Goose CLI → EveryAPI (con selección de modelo)
 everyapi use crush             # Crush CLI → catálogo de modelos EveryAPI aislado
@@ -145,7 +145,6 @@ everyapi use deepseek-harness  # UI web de DeepSeek Harness (dsh) → proveedor 
 everyapi use hermes --model gpt-5.1      # fija el modelo y salta el selector
 everyapi use claude                      # enrutamiento por API key de forma predeterminada
 everyapi use codex                       # se queda en api.openai.com
-everyapi use antigravity                 # conserva el Origin oficial de Google
 everyapi use claude --transparent         # activa el modo transparente: api.anthropic.com mediante connector
 everyapi use                             # sin argumentos → selector interactivo de herramientas instaladas
 ```
@@ -156,7 +155,7 @@ Cada herramienta tiene sus propias convenciones, pero el CLI las recuerda por ti
 |---|---|
 | claude | env: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`; modelos compatibles en vivo mediante descubrimiento en la pasarela |
 | codex | env: `OPENAI_API_KEY` más un `CODEX_HOME` persistente de EveryAPI para conservar la sesión, con `--profile` ligado al ciclo de vida y un catálogo de modelos acotado a la clave (codex enruta por configuración, no por `OPENAI_BASE_URL`) |
-| antigravity | lanzador nativo de Antigravity (`agy`) |
+| antigravity | env: `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`; `--settings` solo para la sesión, que activa el modo de clave API con los modelos del catálogo servidos por la API Gemini |
 | aider | env compatible con OpenAI + espacio de nombres LiteLLM `openai/<model>` |
 | goose | `GOOSE_PROVIDER=openai`, `GOOSE_MODEL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` |
 | crush | `CRUSH_GLOBAL_CONFIG` con alcance de proceso; la clave se referencia por entorno y el catálogo de modelos se genera en vivo |
@@ -188,7 +187,7 @@ Una clave cacheada en una ejecución anterior se sigue usando —— esa consult
 
 **Selección de modelo**: al lanzar, EveryAPI obtiene el catálogo en vivo disponible para la clave/grupo seleccionados, elimina los protocolos de medios/embedding incompatibles e inyecta esa instantánea en el selector nativo de cada cliente enrutado. Usa `/model` en Claude Code, Codex, Qwen Code y Kimi Code; `/model` o `models` en Grok; `hermes model` en Hermes. Los IDs de modelos que no son de Claude se representan internamente mediante alias compatibles con Claude, pero se muestran y se envían aguas arriba con su ID real.
 
-Las herramientas con contrato `ModelEnv` (Aider, Goose, Crush, Cline, OpenClaw, Continue, Kilo, Pi, Vibe, GitHub Copilot CLI, Factory Droid, OpenHands, ForgeCode, LLxprt, Hermes, Qwen Code, Kimi Code) abren el selector de EveryAPI. Pasa `--model <id>` para saltarlo. En ejecuciones no interactivas EveryAPI usa de forma determinista el primer modelo compatible. Claude, codex y grok "puros" conservan su comportamiento de modelo de arranque. `antigravity` lanza el `agy` nativo con autenticación de Google, y `librefang` usa su propio proceso de credenciales EveryAPI. `pi-web`, `open-webui` y `deepseek-harness` sirven interfaces de navegador: EveryAPI registra por adelantado el proveedor y todo el catálogo compatible, y el modelo se elige dentro de esa interfaz en lugar de con un selector de terminal.
+Las herramientas con contrato `ModelEnv` (Aider, Goose, Crush, Cline, OpenClaw, Continue, Kilo, Pi, Vibe, GitHub Copilot CLI, Factory Droid, OpenHands, ForgeCode, LLxprt, Hermes, Qwen Code, Kimi Code) abren el selector de EveryAPI. Pasa `--model <id>` para saltarlo. En ejecuciones no interactivas EveryAPI usa de forma determinista el primer modelo compatible. Claude, codex y grok "puros" conservan su comportamiento de modelo de arranque. `antigravity` registra los modelos del catálogo servidos por la API Gemini dentro de agy, donde `/model` cambia entre ellos, y `librefang` usa su propio proceso de credenciales EveryAPI. `pi-web`, `open-webui` y `deepseek-harness` sirven interfaces de navegador: EveryAPI registra por adelantado el proveedor y todo el catálogo compatible, y el modelo se elige dentro de esa interfaz en lugar de con un selector de terminal.
 
 **Nivel de razonamiento**: después del modelo, `everyapi use codex` y `everyapi use pi` te preguntan con qué nivel de razonamiento ejecutar y recuerdan la respuesta para las siguientes ejecuciones —— se pregunta una vez y luego se reutiliza sin confirmación, igual que los ajustes de seguridad anteriores. Las condiciones difieren entre ambos clientes porque lo que sabemos difiere. Codex lee los niveles que su catálogo integrado expone para ese modelo (`low` … `ultra`, distintos según el modelo —— `gpt-5.6-sol` llega a `ultra`, `gpt-5.5` a `xhigh`) y recibe la elección como `model_reasoning_effort`. No pregunta a la pasarela para esto, así que el paso no aparece con modelos que Codex desconoce. Pi no tiene una tabla por modelo para proveedores personalizados, así que el paso solo aparece cuando la pasarela confirma que ese modelo acepta effort (`supports_thinking` en `/v1/models`); las opciones van de `off` a `high` y se envían como `defaultThinkingLevel`. Un nivel recordado que el modelo actual no ofrece se descarta en lugar de fijarse. En la primera ejecución tras esta función, el cursor arranca en el effort que ya estuviera en el home persistente de Codex, así que aceptar el valor por defecto no cambia nada. Los controles dentro de la sesión de ambos clientes —— `/model` en Codex, shift+tab en pi —— siguen funcionando; el lanzador solo conserva tu elección entre ejecuciones, porque el perfil generado de Codex y el home aislado de Pi se eliminan al salir.
 
@@ -206,7 +205,7 @@ Los nombres de proveedor no son nombres de CLI: usa `qwen-code` o `kimi-code` pa
 
 El modo transparente mantiene a los clientes compatibles en el Origin oficial de la API del proveedor en lugar de configurar una base URL de terceros. Es el comportamiento por defecto para Codex; Claude Code usa inyección de API key de forma predeterminada porque su cliente en el Origin oficial puede interpretar el marcador como autenticación de suscripción desactivada. Pasa `--transparent` para activarlo en Claude Code. El CLI levanta un proxy HTTP CONNECT efímero en un puerto de loopback aleatorio y genera una CA por ejecución cuya clave privada solo existe en memoria. Al proceso hijo solo se le pasan la URL del proxy, el bundle público de la CA y credenciales de marcador de posición no secretas. Las rutas de modelos registradas se descifran localmente y se retransmiten a EveryAPI con tu clave de relay real; el resto de hosts HTTPS usan CONNECT en modo pasarela. Las rutas desconocidas bajo un prefijo de modelo protegido se bloquean, y un fallo de retransmisión nunca cae de vuelta al proveedor.
 
-Está verificado con Claude Code y el Codex CLI. Codex usa el connector por defecto; Claude Code requiere `--transparent`. El Antigravity nativo y LibreFang saltan el connector. Las demás herramientas registradas usan sus rutas documentadas de inyección o configuración, así que pasar `--transparent` explícitamente a una herramienta no soportada falla de forma visible.
+Está verificado con Claude Code y el Codex CLI. Codex usa el connector por defecto; Claude Code requiere `--transparent`. El LibreFang nativo salta el connector. Las demás herramientas registradas usan sus rutas documentadas de inyección o configuración, así que pasar `--transparent` explícitamente a una herramienta no soportada falla de forma visible.
 
 `--sanitize` no entra en conflicto con el modo transparente, se combina con él: el connector retransmite a través del sanitizador (hijo → connector → sanitizador → pasarela), de modo que el enmascarado y las protecciones de respuesta de recuperación de Claude aplican en ambas rutas de ejecución.
 

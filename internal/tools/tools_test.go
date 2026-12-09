@@ -240,17 +240,22 @@ func TestPrepareOpenCodeAddsProcessScopedAgentInstructions(t *testing.T) {
 	}
 }
 
-func TestEnv_AntigravityStaysNative(t *testing.T) {
+func TestEnv_AntigravityUsesGatewayGeminiAPI(t *testing.T) {
 	tool, _ := Lookup("antigravity")
 	env := tool.Env("https://api.everyapi.ai", "my-token")
 	if got := tool.ExecName; got != "agy" {
 		t.Fatalf("ExecName = %q, want agy", got)
 	}
-	if len(env) != 0 {
-		t.Errorf("native agy Env should be empty, got %v", env)
+	// The Gemini SDK inside agy appends /v1beta itself, so the base must be the gateway root.
+	want := map[string]string{
+		"GEMINI_API_KEY":         "my-token",
+		"GOOGLE_GEMINI_BASE_URL": "https://api.everyapi.ai",
 	}
-	if !tool.Native {
-		t.Fatal("Antigravity must keep its own Google authentication")
+	if !reflect.DeepEqual(env, want) {
+		t.Errorf("agy Env = %v, want %v", env, want)
+	}
+	if tool.Native {
+		t.Fatal("Antigravity must route through EveryAPI, not its own Google sign-in")
 	}
 }
 

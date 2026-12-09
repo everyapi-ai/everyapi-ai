@@ -69,9 +69,10 @@ FLAGS
                          variable wins for that launch and is not remembered.
                          A bare --model (no value) reopens that picker on
                          demand, along with the reasoning-level step.
-                         grok receives the validated selection through its own
-                         CLI. Native antigravity/agy keeps Google's own catalog and
-                         routing.
+                         grok and antigravity/agy receive the validated
+                         selection through their own --model flag; agy also gets
+                         the catalog through session-only --settings, where
+                         /model switches between its models.
   --sanitize             Opt in to the local sanitizer proxy (masks detected secrets before they reach the gateway). Off by default — the mask/restore step corrupts coding-agent sessions; for non-agentic SDK traffic use the standalone 'everyapi proxy' instead.
   --transparent[=false]  Transparent mode keeps the tool on its vendor's
                          official API origin and relays registered model routes
@@ -80,8 +81,7 @@ FLAGS
 						 config. ON BY DEFAULT for codex. Claude uses the injected
 						 API-key path by default because Claude Code can interpret
 						 transparent placeholder auth as a disabled subscription.
-						 Antigravity
-						 and LibreFang use their native integrations instead.
+						 LibreFang uses its native integration instead.
 						 Pass --transparent to opt in; Claude defaults to
 						 API-key injection. Pass --transparent=false to force
 						 the injected path for tools that default to transparent.
@@ -203,7 +203,7 @@ func useToolPreflight(toolName string, extraArgs []string, model string, transpa
 					"gateway Base URL.", envVar, envVar)
 		}
 	}
-	// --model applies to tools EveryAPI picks a model for: hermes and the official qwen-code/kimi-code clients (ModelEnv), plus the clients whose boot model EveryAPI can steer without an env var (claude, codex, opencode, and grok — see toolRemembersModel).
+	// --model applies to tools EveryAPI picks a model for: hermes and the official qwen-code/kimi-code clients (ModelEnv), plus the clients whose boot model EveryAPI can steer without an env var (claude, codex, opencode, grok, and antigravity — see toolRemembersModel).
 	if model != "" && t.ModelEnv == "" && !toolRemembersModel(t) {
 		return nil, fmt.Errorf(i18n.T("use.model_unsupported"), t.ExecName, t.ExecName)
 	}
@@ -597,7 +597,7 @@ func use(args []string, persistModelSelection bool) error {
 	}
 	extraArgs = codexWindowsDangerousModeArgs(runtime.GOOS, t, extraArgs)
 
-	// Per-tool pre-exec setup — Codex writes a lifecycle-bound profile/catalog for its persistent EveryAPI-owned CODEX_HOME, and Gemini writes an auth-mode settings overlay. Transparent mode uses separate hooks that retain the official provider/origin. Runs AFTER the yolo prompt so a user who Escs out doesn't pay for a file write that's about to be orphaned. Returned env overlays t.Env so the hook can pin CODEX_HOME.
+	// Per-tool pre-exec setup — Codex writes a lifecycle-bound profile/catalog for its persistent EveryAPI-owned CODEX_HOME, and Antigravity receives a session-only --settings overlay that switches agy to API-key mode. Transparent mode uses separate hooks that retain the official provider/origin. Runs AFTER the yolo prompt so a user who Escs out doesn't pay for a file write that's about to be orphaned. Returned env overlays t.Env so the hook can pin CODEX_HOME.
 	var extraEnv map[string]string
 	if transparent {
 		extraEnv, err = t.PrepareTransparentWithModels(launchModelsForTool(t, relayCatalog, bootModel), bootModel)
@@ -758,7 +758,7 @@ func transparentTopology(connectorURL string, relayHops []string, gateway string
 // Limited to the clients whose boot model EveryAPI can actually steer without a model-specific env var. codex reads a root-level `model` from its isolated config.toml. opencode reads the selection from process-scoped OPENCODE_CONFIG_CONTENT. claude and grok both accept the selected id through their documented --model argument, which managedBootModelArgs adds after selection — for claude the filtered catalogue alone is not enough, since it decides its own boot model and reads GET /v1/models only for its /model picker.
 func toolRemembersModel(t *tools.Tool) bool {
 	// Keyed on Name, not ExecName, because Name is what persistToolModel uses for the settings entry — and the two differ for three tools already (antigravity/agy, qwen-code/qwen, kimi-code/kimi), so mixing them invites a launch that qualifies under one field and stores under another.
-	return t.Name == "claude" || t.Name == "codex" || t.Name == "opencode" || t.Name == "grok"
+	return t.Name == "claude" || t.Name == "codex" || t.Name == "opencode" || t.Name == "grok" || t.Name == "antigravity"
 }
 
 // managedBootPickerNeeded keeps metadata-only invocations of third-party clients independent of model availability. Official Claude Code retains its prior behavior because its picker is not subject to the third-party policy.
@@ -1127,7 +1127,7 @@ func nativeLaunchNotice(t *tools.Tool) string {
 	if t.Name == "librefang" {
 		return fmt.Sprintf("Launching native %s (LibreFang-owned authentication)", t.ExecName)
 	}
-	return fmt.Sprintf("Launching native %s (Antigravity authentication)", t.ExecName)
+	return fmt.Sprintf("Launching native %s (client-owned authentication)", t.ExecName)
 }
 
 // createDefaultRelayKeyInteractive is the first-run repair path for device-auth users who can manage their account but have not created a relay API key yet. Scripts keep the explicit error; an interactive shell can mint a default key and continue the launch in the same command.
@@ -1776,7 +1776,8 @@ func launchModelsForTool(t *tools.Tool, catalog []api.RelayModel, preferred stri
 //  3. alphabetical, so the rest stays deterministic.
 func sortLaunchModels(t *tools.Tool, models []tools.Model, preferred string) {
 	// Tools that boot on the catalogue's first entry and have a namespace of their own. grok has the same exposure as claude: it is served a filtered catalogue (toolNeedsFilteredCatalogProxy) and takes the head of it, so alphabetical order alone put an unrelated vendor's model in front of its own. codex is absent on purpose — its boot model comes from a pinned config.toml field rather than from position 0, and "native" has no clean prefix there (gpt-*, o*, codex-*).
-	nativePrefix := map[string]string{"claude": "claude-", "grok": "grok-"}[t.Name]
+	// antigravity joins them: OpenAI-family channels also advertise the Gemini wire, so its launch catalogue carries every vendor and must still boot agy on a gemini-* model.
+	nativePrefix := map[string]string{"claude": "claude-", "grok": "grok-", "antigravity": "gemini-"}[t.Name]
 	native := func(id string) bool {
 		if nativePrefix == "" {
 			return false

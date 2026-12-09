@@ -459,13 +459,12 @@ var Registry = map[string]*Tool{
 		prepareCatalogFn: prepareMiMoWithModels,
 	},
 
-	// Antigravity CLI launches the locally authenticated `agy` client. `gemini` is an alias of this entry (see toolAliases): EveryAPI serves Gemini through Antigravity, so the familiar command opens agy rather than Google's separate Gemini CLI. agy owns its Google OAuth credential and upstream routing, so never pass the EveryAPI relay key or transparent-connector environment into the child.
+	// Antigravity CLI (`agy`), routed through the gateway's native Gemini API the same way Claude Code is routed through its Anthropic one. `gemini` is an alias of this entry (see toolAliases), so the familiar command opens agy rather than Google's separate Gemini CLI. agy's API-key mode reads GEMINI_API_KEY and its Gemini SDK honours GOOGLE_GEMINI_BASE_URL (the gateway root; the SDK appends /v1beta itself); prepareAntigravityWithModels switches that mode on for this session only.
 	"antigravity": {
 		Name:     "antigravity",
 		ExecName: "agy",
 		// Deliberately platform-neutral: this string is what Windows users see (CanAutoInstall is false for them), and the docs page carries the correct per-platform command. Inlining the Unix pipeline here would hand PowerShell users a `curl` that resolves to Invoke-WebRequest and fails.
-		InstallHint: "Install the Antigravity CLI (`agy`): https://antigravity.google/docs/cli/install " +
-			"— then sign in once before running `everyapi use antigravity`.",
+		InstallHint: "Install the Antigravity CLI (`agy`): https://antigravity.google/docs/cli/install",
 		// Antigravity's own installer, per the install docs above. It writes the binary to ~/.local/bin/agy — hence ExtraBinDirs, so the post-install re-check finds it even when the user's shell only puts that dir on $PATH from an rc file we never source.
 		//
 		// The official Unix script remains first. Windows and the Unix fallback use the reviewed OSS mirror and install into EveryAPI's discovered local bin directory.
@@ -474,12 +473,16 @@ var Registry = map[string]*Tool{
 		InstallCmdUnixOnly:         true,
 		ExtraBinDirs:               []string{".local/bin"},
 		WindowsLocalAppDataBinDirs: []string{"EveryAPI/bin"},
-		Native:                     true,
 		YoloFlag:                   "--dangerously-skip-permissions",
 		YoloLabel:                  "skip all permission prompts (--dangerously-skip-permissions)",
-		envFn: func(_, _ string) map[string]string {
-			return map[string]string{}
+		RequiredEndpoint:           "gemini",
+		envFn: func(apiBase, token string) map[string]string {
+			return map[string]string{
+				"GEMINI_API_KEY":         token,
+				"GOOGLE_GEMINI_BASE_URL": joinBase(apiBase, ""),
+			}
 		},
+		prepareCatalogFn: ignoreBootModel(prepareAntigravityWithModels),
 	},
 
 	// Aider routes OpenAI-compatible models through LiteLLM. Aider expects the model namespace `openai/<id>` while EveryAPI's catalogue returns bare ids; prepareAider performs that process-scoped translation.
