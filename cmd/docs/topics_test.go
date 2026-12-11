@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 )
 
 // TestTopicOrderMatchesEmbeddedFiles is the guard that keeps the registry and the directory in sync in BOTH directions. Adding topics/foo.md without listing it makes the page invisible — no error, just a page nobody can reach. Listing a slug with no file fails at first read for every user. Neither is caught by the compiler.
@@ -201,5 +203,88 @@ func TestFrontMatter(t *testing.T) {
 	}
 	if summary != "First paragraph line one, line two." {
 		t.Errorf("summary = %q", summary)
+	}
+}
+
+func translatedLanguages(t *testing.T) []string {
+	t.Helper()
+	entries, err := fs.ReadDir(topicFS, "topics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var langs []string
+	for _, e := range entries {
+		if e.IsDir() {
+			langs = append(langs, e.Name())
+		}
+	}
+	return langs
+}
+
+func translatedSlugs(t *testing.T, lang string) []string {
+	t.Helper()
+	files, err := fs.Glob(topicFS, "topics/"+lang+"/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var slugs []string
+	for _, f := range files {
+		slugs = append(slugs, strings.TrimSuffix(strings.TrimPrefix(f, "topics/"+lang+"/"), ".md"))
+	}
+	return slugs
+}
+
+// A translated page with no English original would be unreachable (topicsIn only looks for translations of registered slugs), and a directory that is not a CLI language would never be selected.
+func TestTranslatedTopicsMatchRegisteredSlugsAndLanguages(t *testing.T) {
+	registered := map[string]bool{}
+	for _, slug := range topicOrder {
+		registered[slug] = true
+	}
+	known := map[string]bool{}
+	for _, lang := range i18n.SupportedLanguages() {
+		known[lang] = true
+	}
+	for _, lang := range translatedLanguages(t) {
+		if !known[lang] || lang == i18n.LangEn {
+			t.Errorf("topics/%s/ is not a CLI language other than English", lang)
+		}
+		for _, slug := range translatedSlugs(t, lang) {
+			if !registered[slug] {
+				t.Errorf("topics/%s/%s.md translates a topic that is not in topicOrder", lang, slug)
+			}
+		}
+	}
+}
+
+func TestTopicsInPrefersTheTranslationAndFallsBackToEnglish(t *testing.T) {
+	zh, err := topicsIn(i18n.LangZh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	en, err := topicsIn(i18n.LangEn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(zh) != len(en) {
+		t.Fatalf("a partial translation must not change the topic list: zh=%d en=%d", len(zh), len(en))
+	}
+	for i := range zh {
+		_, err := topicFS.ReadFile("topics/zh/" + zh[i].Slug + ".md")
+		translated := err == nil
+		if translated && zh[i].Body == en[i].Body {
+			t.Errorf("%s: the zh translation exists but the English page was served", zh[i].Slug)
+		}
+		if !translated && zh[i].Body != en[i].Body {
+			t.Errorf("%s: no zh translation, so the English page must be served", zh[i].Slug)
+		}
+	}
+	ko, err := topicsIn(i18n.LangKo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range ko {
+		if ko[i].Body != en[i].Body {
+			t.Errorf("%s: a language with no translations must get English", ko[i].Slug)
+		}
 	}
 }

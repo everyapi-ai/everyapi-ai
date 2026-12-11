@@ -3,11 +3,13 @@ package cmd
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/everyapi-ai/everyapi-sdk/api"
@@ -99,9 +101,55 @@ func TestDefaultImageModelFollowsPreferenceThenCatalogue(t *testing.T) {
 	}
 }
 
-func TestImageCountParamOmitsSingleImage(t *testing.T) {
-	if imageCountParam(1) != 0 || imageCountParam(4) != 4 {
-		t.Fatal("n=1 must be omitted, n>1 passed through")
+func TestGenerateImageSetSendsOneRequestPerImage(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	generate := func(_ context.Context, req api.ImageGenerationRequest) ([]api.GeneratedImage, error) {
+		if req.N != 0 {
+			t.Errorf("n must be left unset on each request, got %d", req.N)
+		}
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return []api.GeneratedImage{{URL: "https://img.example/" + req.Prompt}}, nil
+	}
+	images, failures, err := generateImageSet(context.Background(), generate, api.ImageGenerationRequest{Prompt: "fox", N: 3}, 3)
+	if err != nil || len(failures) != 0 {
+		t.Fatalf("err=%v failures=%v", err, failures)
+	}
+	if calls != 3 || len(images) != 3 {
+		t.Fatalf("want 3 requests and 3 images, got %d requests, %d images", calls, len(images))
+	}
+}
+
+func TestGenerateImageSetKeepsPartialResults(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	generate := func(context.Context, api.ImageGenerationRequest) ([]api.GeneratedImage, error) {
+		mu.Lock()
+		calls++
+		failNow := calls == 2
+		mu.Unlock()
+		if failNow {
+			return nil, errors.New("upstream busy")
+		}
+		return []api.GeneratedImage{{B64JSON: "aGk="}}, nil
+	}
+	images, failures, err := generateImageSet(context.Background(), generate, api.ImageGenerationRequest{Prompt: "fox"}, 3)
+	if err != nil {
+		t.Fatalf("partial failure must not fail the run: %v", err)
+	}
+	if len(images) != 2 || len(failures) != 1 || !strings.Contains(failures[0], "upstream busy") {
+		t.Fatalf("images=%d failures=%v", len(images), failures)
+	}
+}
+
+func TestGenerateImageSetFailsWhenEveryRequestFails(t *testing.T) {
+	generate := func(context.Context, api.ImageGenerationRequest) ([]api.GeneratedImage, error) {
+		return nil, errors.New("no channel")
+	}
+	if _, _, err := generateImageSet(context.Background(), generate, api.ImageGenerationRequest{}, 2); err == nil || err.Error() != "no channel" {
+		t.Fatalf("want the first request error, got %v", err)
 	}
 }
 

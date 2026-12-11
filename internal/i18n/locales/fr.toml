@@ -256,6 +256,7 @@ summary = "Dépense par modèle sur les 7 derniers jours"
 [launcher.subs.image]
 generate = "Générer des images : everyapi image <prompt> [-m modèle] [-n N] [-o dossier]"
 models = "Modèles d'image utilisables par votre clé relais"
+mj = "Midjourney : everyapi image mj <prompt>, puis everyapi image mj action <tâche> u1"
 
 [launcher.subs.models]
 list = "Afficher tous les id de modèles auxquels ton groupe peut router"
@@ -1804,6 +1805,7 @@ opening = "Ouverture de %s"
 usage = '''
 usage : everyapi image [generate] <prompt> [options]
         everyapi image models [--group <nom>] [--json]
+        everyapi image mj <prompt>   Midjourney ('everyapi image mj help')
 
 Génère des images avec votre clé API relais (facturées comme tout autre appel relais) et les enregistre sur le disque.
 
@@ -1830,3 +1832,32 @@ no_image_models = "votre clé relais ne peut utiliser aucun modèle d'image — 
 no_relay_key = "aucune clé API relais utilisable sur votre compte — créez-en une dans le tableau de bord EveryAPI (%s), puis relancez 'everyapi auth login'"
 no_relay_key_group = "aucune clé API relais active dans le groupe %q — créez-en une attribuée à ce groupe dans le tableau de bord EveryAPI (%s), ou retirez --group"
 relay_key_rejected = "la clé API relais a été refusée (invalide, expirée, désactivée ou sans crédit) — rechargez ou lancez 'everyapi token switch'"
+mj_usage = '''usage : everyapi image mj <prompt> [options]
+        everyapi image mj action <id-tâche> <action> [options]
+        everyapi image mj wait <id-tâche> [options]
+
+Lance une tâche Midjourney avec votre clé API relais (facturée par tâche comme tout appel relais), attend sa fin et enregistre l'image.
+
+  mj <prompt>        /imagine : une grille 2x2 de quatre propositions
+  action             appuie sur un bouton d'une tâche terminée ; la tâche affiche ceux disponibles :
+                       u1-u4 agrandir une image, v1-v4 varier une image, reroll,
+                       après agrandissement : vary-strong, vary-subtle, upscale-subtle,
+                       upscale-creative, zoom-2x, zoom-1.5x, pan-left/right/up/down
+  wait               attendre une tâche en cours et enregistrer son image
+
+OPTIONS
+  -o, --out <dir>    emplacement d'enregistrement (par défaut : répertoire courant)
+  --group <nom>      relayer via la clé affectée à ce groupe de routage
+  --json             afficher l'id de tâche, le chemin enregistré et les actions en JSON
+
+Un prompt qui commence par « action » ou « wait » se place après -- : everyapi image mj -- action figure'''
+mj_no_prompt = "aucun prompt — passez-le en arguments (everyapi image mj un renard roux dans la neige) ou par un pipe"
+mj_submitted = "Tâche Midjourney %s envoyée, attente de l'image…"
+mj_progress = "Progression %s"
+mj_failed = "La tâche Midjourney %s a échoué : %s"
+mj_timeout = "toujours pas terminée après %s — la tâche %s continue ; récupérez-la plus tard avec 'everyapi image mj wait %s'"
+mj_task = "Tâche %s"
+mj_actions = "Actions : %s"
+mj_next = "Ensuite : %s"
+mj_no_actions = "la tâche %s ne propose aucune action exécutable par la passerelle"
+mj_unknown_action = "la tâche %s n'a pas d'action %q ; disponibles : %s"

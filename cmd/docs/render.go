@@ -3,6 +3,7 @@ package docs
 import (
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/style"
 	"golang.org/x/term"
@@ -190,14 +191,19 @@ func wrap(atoms []string, width int, first, rest string) []string {
 	used := style.Width(prefix)
 	var out []string
 	for _, a := range atoms {
+		a, glued := splitGlue(a)
 		w := style.Width(a)
-		if used > style.Width(prefix) && used+1+w > width {
+		sep := 1
+		if glued {
+			sep = 0
+		}
+		if used > style.Width(prefix) && used+sep+w > width {
 			out = append(out, strings.TrimRight(line, " "))
 			prefix = rest
 			line = prefix
 			used = style.Width(prefix)
 		}
-		if used > style.Width(prefix) {
+		if used > style.Width(prefix) && !glued {
 			line += " "
 			used++
 		}
@@ -279,24 +285,80 @@ func isSeparatorRow(row []string) bool {
 }
 
 // inline renders a markdown span with no wrapping — for headings, table cells, and anywhere the caller owns the line breaks.
-func inline(s string) string { return strings.Join(inlineAtoms(s), " ") }
+func inline(s string) string {
+	var b strings.Builder
+	for i, a := range inlineAtoms(s) {
+		text, glued := splitGlue(a)
+		if i > 0 && !glued {
+			b.WriteByte(' ')
+		}
+		b.WriteString(text)
+	}
+	return b.String()
+}
 
-// inlineAtoms splits s at whitespace and renders each token's inline markup, returning tokens that are already terminal-ready (so style.Width measures what the reader sees). A `**bold**`, `code`, or [link](url) span never spans two atoms, which is what makes it unbreakable in wrap.
+// glueMark prefixes an atom that follows the previous one with no space between them. CJK text has no spaces, so each wide character is its own atom: wrap may break between them, and must not insert a space when it does not. NUL never occurs in topic text.
+const glueMark = "\x00"
+
+func splitGlue(atom string) (string, bool) {
+	if strings.HasPrefix(atom, glueMark) {
+		return atom[len(glueMark):], true
+	}
+	return atom, false
+}
+
+// cjkNoLineStart is the closing punctuation that must not begin a line of CJK text.
+const cjkNoLineStart = "，。、；：！？）」』】》〉…"
+
+// isWideRune reports a character that occupies two terminal columns (CJK ideographs, kana, hangul, fullwidth punctuation). Such text has no spaces, so it can only wrap between characters.
+func isWideRune(r rune) bool {
+	return r >= 0x1100 && style.Width(string(r)) == 2
+}
+
+// inlineAtoms splits s at whitespace and renders each token's inline markup, returning tokens that are already terminal-ready (so style.Width measures what the reader sees). A `**bold**`, `code`, or [link](url) span never spans two atoms, which is what makes it unbreakable in wrap. Wide (CJK) characters outside such spans become one atom each, and an atom not preceded by whitespace carries glueMark so wrap joins it without a space.
 func inlineAtoms(s string) []string {
 	var atoms []string
 	var cur strings.Builder
+	curGlued := false
+	sawSpace := true
+	begin := func() {
+		if cur.Len() == 0 {
+			curGlued = !sawSpace && len(atoms) > 0
+		}
+		sawSpace = false
+	}
 	flush := func() {
 		if cur.Len() > 0 {
-			atoms = append(atoms, cur.String())
+			a := cur.String()
+			if curGlued {
+				a = glueMark + a
+			}
+			atoms = append(atoms, a)
 			cur.Reset()
 		}
 	}
 	for i := 0; i < len(s); {
+		if r, size := utf8.DecodeRuneInString(s[i:]); isWideRune(r) {
+			flush()
+			// Closing punctuation never starts a line: it joins the atom before it, so wrap breaks ahead of the word it closes instead.
+			if strings.ContainsRune(cjkNoLineStart, r) && !sawSpace && len(atoms) > 0 {
+				atoms[len(atoms)-1] += s[i : i+size]
+				i += size
+				continue
+			}
+			begin()
+			cur.WriteString(s[i : i+size])
+			flush()
+			i += size
+			continue
+		}
 		switch {
 		case s[i] == ' ' || s[i] == '\t':
 			flush()
+			sawSpace = true
 			i++
 		case strings.HasPrefix(s[i:], "**"):
+			begin()
 			if end := strings.Index(s[i+2:], "**"); end >= 0 {
 				cur.WriteString(style.Bold(s[i+2 : i+2+end]))
 				i += 2 + end + 2
@@ -305,6 +367,7 @@ func inlineAtoms(s string) []string {
 			cur.WriteByte(s[i])
 			i++
 		case s[i] == '`':
+			begin()
 			if end := strings.IndexByte(s[i+1:], '`'); end >= 0 {
 				cur.WriteString(renderCode(s[i+1 : i+1+end]))
 				i += 1 + end + 1
@@ -313,6 +376,7 @@ func inlineAtoms(s string) []string {
 			cur.WriteByte(s[i])
 			i++
 		case s[i] == '[':
+			begin()
 			if text, url, n, ok := parseLink(s[i:]); ok {
 				cur.WriteString(renderLink(text, url))
 				i += n
@@ -321,6 +385,7 @@ func inlineAtoms(s string) []string {
 			cur.WriteByte(s[i])
 			i++
 		default:
+			begin()
 			cur.WriteByte(s[i])
 			i++
 		}

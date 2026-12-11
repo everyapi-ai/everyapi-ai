@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/term"
@@ -49,6 +50,7 @@ const (
 //
 //	everyapi image [generate] <prompt> [flags]   generate and save
 //	everyapi image models [--group g]            image models the key can route to
+//	everyapi image mj <prompt> | action | wait    Midjourney jobs (see image_mj.go)
 func Image(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -57,6 +59,8 @@ func Image(args []string) error {
 			return nil
 		case "models":
 			return imageModels(args[1:])
+		case "mj", "midjourney":
+			return imageMidjourney(args[1:])
 		case "generate":
 			args = args[1:]
 		}
@@ -184,13 +188,12 @@ func imageGenerate(args []string) error {
 		return fmt.Errorf("create output directory: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, i18n.T("image.generating")+"\n", cliout.Sanitize(model))
-	images, err := client.GenerateImages(ctx, api.ImageGenerationRequest{
+	images, requestFailures, err := generateImageSet(ctx, client.GenerateImages, api.ImageGenerationRequest{
 		Model:   model,
 		Prompt:  opts.prompt,
-		N:       imageCountParam(opts.n),
 		Size:    opts.size,
 		Quality: opts.quality,
-	})
+	}, opts.n)
 	if err != nil {
 		return imageRelayErr(err)
 	}
@@ -202,7 +205,7 @@ func imageGenerate(args []string) error {
 		RevisedPrompt string `json:"revised_prompt,omitempty"`
 	}
 	saved := make([]savedImage, 0, len(images))
-	var failures []string
+	failures := requestFailures
 	for i, img := range images {
 		data, err := imageBytes(ctx, img)
 		if err != nil {
@@ -353,12 +356,48 @@ func defaultImageModel(ids []string) string {
 	return ""
 }
 
-// imageCountParam leaves n unset for a single image: some providers reject an explicit n (dall-e-3 accepts only 1 and still 400s on "n":1 behind some proxies), and 1 is everyone's default anyway.
-func imageCountParam(n int) int {
+// maxParallelImageRequests caps how many single-image requests one invocation has in flight, so -n 10 does not trip a per-key rate limit.
+const maxParallelImageRequests = 4
+
+// generateImageSet asks for n images as n single-image requests rather than one request with n set. Providers disagree on n: the ChatGPT-backed gpt-image-2 channels ignore it and return one image, and Gemini image models reject anything above 1. One image per request works everywhere and bills the same per image. n is also left unset on each request, because some providers reject an explicit "n":1. Results keep request order. A request that fails is reported in failures as "#i: error" and the rest are still returned; only when every request fails is the first error returned.
+func generateImageSet(ctx context.Context, generate func(context.Context, api.ImageGenerationRequest) ([]api.GeneratedImage, error), req api.ImageGenerationRequest, n int) ([]api.GeneratedImage, []string, error) {
+	req.N = 0
 	if n <= 1 {
-		return 0
+		images, err := generate(ctx, req)
+		return images, nil, err
 	}
-	return n
+	results := make([][]api.GeneratedImage, n)
+	errs := make([]error, n)
+	sem := make(chan struct{}, maxParallelImageRequests)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i], errs[i] = generate(ctx, req)
+		}()
+	}
+	wg.Wait()
+
+	var images []api.GeneratedImage
+	var failures []string
+	var firstErr error
+	for i := range n {
+		if errs[i] != nil {
+			if firstErr == nil {
+				firstErr = errs[i]
+			}
+			failures = append(failures, fmt.Sprintf("#%d: %v", i+1, imageRelayErr(errs[i])))
+			continue
+		}
+		images = append(images, results[i]...)
+	}
+	if len(images) == 0 && firstErr != nil {
+		return nil, nil, firstErr
+	}
+	return images, failures, nil
 }
 
 func imageBytes(ctx context.Context, img api.GeneratedImage) ([]byte, error) {

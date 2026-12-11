@@ -241,6 +241,7 @@ summary = "近 7 天按模型的消耗汇总"
 [launcher.subs.image]
 generate = "生成图片：everyapi image <提示词> [-m 模型] [-n 张数] [-o 目录]"
 models = "中转 key 可用的图片模型"
+mj = "Midjourney：everyapi image mj <提示词>，再 everyapi image mj action <任务> u1"
 
 [launcher.subs.models]
 list = "你所在分组可路由的全部模型 id"
@@ -1766,6 +1767,7 @@ opening = "正在打开 %s"
 usage = '''
 用法：everyapi image [generate] <提示词> [参数]
       everyapi image models [--group <分组>] [--json]
+      everyapi image mj <提示词>   Midjourney（'everyapi image mj help'）
 
 通过你的中转 API key 生成图片（和其他中转调用一样计费），并保存到本地。
 
@@ -1792,3 +1794,32 @@ no_image_models = "你的中转 key 没有可用的图片模型——用 'everya
 no_relay_key = "账号上没有可用的中转 API key——请在 EveryAPI 控制台（%s）创建 API key，然后重新运行 'everyapi auth login'"
 no_relay_key_group = "分组 %q 下没有启用的中转 API key——请在 EveryAPI 控制台（%s）创建分配到该分组的 key，或去掉 --group"
 relay_key_rejected = "中转 API key 被拒绝（无效、过期、已禁用或额度用尽）——请充值，或运行 'everyapi token switch'"
+mj_usage = '''用法：everyapi image mj <提示词> [参数]
+      everyapi image mj action <任务ID> <操作> [参数]
+      everyapi image mj wait <任务ID> [参数]
+
+通过你的中转 API key 提交 Midjourney 任务（和其他中转调用一样按次计费），等待完成并保存图片。
+
+  mj <提示词>        /imagine：生成 2x2 的四宫格
+  action             对已完成的任务继续操作，任务完成时会列出可用操作：
+                       u1-u4 放大某一张，v1-v4 基于某一张变体，reroll 重新生成，
+                       放大后：vary-strong、vary-subtle、upscale-subtle、
+                       upscale-creative、zoom-2x、zoom-1.5x、pan-left/right/up/down
+  wait               等待仍在运行的任务并保存图片
+
+参数
+  -o, --out <目录>   保存位置（默认当前目录）
+  --group <分组>     使用分配到该路由分组的 key
+  --json             以 JSON 输出任务 ID、保存路径和可用操作
+
+提示词以 action 或 wait 开头时放在 -- 之后：everyapi image mj -- action figure'''
+mj_no_prompt = "缺少提示词——作为参数传入（everyapi image mj 雪地里的红狐狸），或从管道传入"
+mj_submitted = "已提交 Midjourney 任务 %s，等待出图……"
+mj_progress = "进度 %s"
+mj_failed = "Midjourney 任务 %s 失败：%s"
+mj_timeout = "等待 %s 仍未完成——任务 %s 仍在运行，稍后用 'everyapi image mj wait %s' 取回"
+mj_task = "任务 %s"
+mj_actions = "可继续：%s"
+mj_next = "下一步：%s"
+mj_no_actions = "任务 %s 没有网关可执行的操作"
+mj_unknown_action = "任务 %s 没有 %q 这个操作；可用：%s"

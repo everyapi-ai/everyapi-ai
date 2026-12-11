@@ -251,6 +251,7 @@ summary = "直近 7 日のモデル別消費サマリ"
 [launcher.subs.image]
 generate = "画像生成：everyapi image <プロンプト> [-m モデル] [-n 枚数] [-o ディレクトリ]"
 models = "リレーキーで使える画像モデル"
+mj = "Midjourney：everyapi image mj <プロンプト>、続けて everyapi image mj action <タスク> u1"
 
 [launcher.subs.models]
 list = "あなたのグループがルーティング可能な全モデル ID"
@@ -1791,6 +1792,7 @@ opening = "%s を開いています"
 usage = '''
 使い方：everyapi image [generate] <プロンプト> [フラグ]
         everyapi image models [--group <名前>] [--json]
+        everyapi image mj <プロンプト>   Midjourney（'everyapi image mj help'）
 
 リレー API キーで画像を生成し（他のリレー呼び出しと同じく課金）、ローカルに保存します。
 
@@ -1817,3 +1819,32 @@ no_image_models = "リレーキーで使える画像モデルがありません�
 no_relay_key = "アカウントに使えるリレー API キーがありません——EveryAPI ダッシュボード（%s）で API キーを作成し、'everyapi auth login' を再実行してください"
 no_relay_key_group = "グループ %q に有効なリレー API キーがありません——EveryAPI ダッシュボード（%s）でそのグループのキーを作成するか、--group を外してください"
 relay_key_rejected = "リレー API キーが拒否されました（無効、期限切れ、無効化、または残高不足）——チャージするか 'everyapi token switch' を実行してください"
+mj_usage = '''使い方：everyapi image mj <プロンプト> [オプション]
+        everyapi image mj action <タスクID> <操作> [オプション]
+        everyapi image mj wait <タスクID> [オプション]
+
+リレー API キーで Midjourney ジョブを実行し（他のリレー呼び出しと同様にジョブ単位で課金）、完了を待って画像を保存します。
+
+  mj <プロンプト>    /imagine：2x2 の 4 枚グリッドを生成
+  action             完了したジョブのボタンを押す。ジョブ完了時に使える操作を表示します：
+                       u1-u4 1 枚をアップスケール、v1-v4 1 枚をバリエーション、reroll、
+                       アップスケール後：vary-strong、vary-subtle、upscale-subtle、
+                       upscale-creative、zoom-2x、zoom-1.5x、pan-left/right/up/down
+  wait               実行中のジョブを待って画像を保存
+
+オプション
+  -o, --out <dir>    保存先（既定：カレントディレクトリ）
+  --group <名前>     このルーティンググループに割り当てたキーで中継
+  --json             タスク ID、保存パス、使える操作を JSON で出力
+
+action や wait で始まるプロンプトは -- の後に置きます：everyapi image mj -- action figure'''
+mj_no_prompt = "プロンプトがありません——引数で渡すか（everyapi image mj 雪の中の赤いキツネ）、パイプで渡してください"
+mj_submitted = "Midjourney タスク %s を送信しました。画像を待っています…"
+mj_progress = "進捗 %s"
+mj_failed = "Midjourney タスク %s が失敗しました：%s"
+mj_timeout = "%s 待っても完了しません——タスク %s は実行中です。後で 'everyapi image mj wait %s' で取得してください"
+mj_task = "タスク %s"
+mj_actions = "操作：%s"
+mj_next = "次：%s"
+mj_no_actions = "タスク %s にはゲートウェイで実行できる操作がありません"
+mj_unknown_action = "タスク %s に操作 %q はありません。使えるもの：%s"

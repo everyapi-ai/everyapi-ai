@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/style"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/styletest"
 	"github.com/muesli/termenv"
@@ -215,11 +216,7 @@ func TestBulletPrefix(t *testing.T) {
 // TestEveryTopicRendersWithoutMarkupLeaking is the end-to-end guard: every shipped page, at a narrow measure, must come out with no stray heading hashes, fences, pipes, or bold markers. It is what catches a new page written in a construct the renderer does not handle.
 func TestEveryTopicRendersWithoutMarkupLeaking(t *testing.T) {
 	unstyled(t)
-	all, err := topics()
-	if err != nil {
-		t.Fatalf("topics: %v", err)
-	}
-	for _, top := range all {
+	for _, top := range everyLanguageTopics(t) {
 		out := render(top.Body, 60)
 		for _, bad := range []string{"```", "**", "| ---"} {
 			if strings.Contains(out, bad) {
@@ -237,11 +234,7 @@ func TestEveryTopicRendersWithoutMarkupLeaking(t *testing.T) {
 // TestEveryTopicFitsTheFallbackMeasure guards the one class of layout defect the renderer cannot fix for you. Prose wraps and tables are re-aligned, but a fenced code block is emitted verbatim by design — so an over-wide command line in a topic soft-wraps in the reader's terminal and the block stops looking like a block. fallbackWidth is the measure a piped or non-TTY run gets, and the narrowest a real terminal is likely to be.
 func TestEveryTopicFitsTheFallbackMeasure(t *testing.T) {
 	unstyled(t)
-	all, err := topics()
-	if err != nil {
-		t.Fatalf("topics: %v", err)
-	}
-	for _, top := range all {
+	for _, top := range everyLanguageTopics(t) {
 		for _, line := range strings.Split(render(top.Body, fallbackWidth), "\n") {
 			if w := style.Width(line); w > fallbackWidth {
 				t.Errorf("%s: line is %d columns, want <= %d — shorten the code block or table row:\n%s",
@@ -257,5 +250,62 @@ func TestTerminalWidthIsClamped(t *testing.T) {
 	w := terminalWidth()
 	if w < minRenderWidth || w > maxRenderWidth {
 		t.Errorf("terminalWidth() = %d, outside [%d, %d]", w, minRenderWidth, maxRenderWidth)
+	}
+}
+
+// everyLanguageTopics is the English handbook plus every translated page, so the layout guards cover what a reader in any language actually sees. A translated page is reported as <lang>/<slug>.
+func everyLanguageTopics(t *testing.T) []Topic {
+	t.Helper()
+	all, err := topicsIn(i18n.LangEn)
+	if err != nil {
+		t.Fatalf("topics: %v", err)
+	}
+	for _, lang := range translatedLanguages(t) {
+		for _, slug := range translatedSlugs(t, lang) {
+			raw, err := topicFS.ReadFile("topics/" + lang + "/" + slug + ".md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, Topic{Slug: lang + "/" + slug, Body: string(raw)})
+		}
+	}
+	return all
+}
+
+func TestRenderWrapsCJKBetweenCharactersWithoutSpaces(t *testing.T) {
+	unstyled(t)
+	text := strings.Repeat("提交任务后等待完成并保存图片", 6)
+	out := render(text+" `everyapi image mj` 继续。\n", 40)
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) < 3 {
+		t.Fatalf("a long CJK paragraph must wrap, got %d line(s):\n%s", len(lines), out)
+	}
+	for _, line := range lines {
+		if w := style.Width(line); w > 40 {
+			t.Errorf("line is %d columns, want <= 40: %q", w, line)
+		}
+	}
+	joined := strings.Join(lines, "")
+	if strings.Contains(joined, "提 交") || !strings.Contains(joined, "提交任务后等待完成并保存图片") {
+		t.Errorf("wrapping must not insert spaces between CJK characters:\n%s", out)
+	}
+	if !strings.Contains(out, "`everyapi image mj`") {
+		t.Errorf("inline code beside CJK must stay one unbroken span:\n%s", out)
+	}
+	if strings.Contains(out, "\x00") {
+		t.Errorf("glue marker leaked into the output")
+	}
+}
+
+func TestRenderKeepsClosingPunctuationOffTheLineStart(t *testing.T) {
+	unstyled(t)
+	// Sized so the full-width colon after the code span lands exactly at the wrap point.
+	for width := 20; width <= 40; width++ {
+		out := render("前面的说明文字 `errors`：后面还有更多的说明文字需要换行显示。\n", width)
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "：") || strings.HasPrefix(line, "。") {
+				t.Fatalf("width %d: line starts with closing punctuation:\n%s", width, out)
+			}
+		}
 	}
 }

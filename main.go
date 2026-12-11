@@ -342,6 +342,7 @@ var commands = []command{
 	{name: "image", desc: "Generate images from a prompt and save them", requireLogin: true, run: cmd.Image, subs: []subcommand{
 		{name: "generate", desc: "Generate images: everyapi image <prompt> [-m model] [-n N] [-o dir]", args: []string{"generate"}},
 		{name: "models", desc: "Image models your relay key can use", args: []string{"models"}},
+		{name: "mj", desc: "Midjourney: everyapi image mj <prompt>, then everyapi image mj action <task> u1", args: []string{"mj"}},
 	}},
 	{name: "models", desc: "Model catalog: list / pricing / groups", requireLogin: true, run: models.Run, subs: []subcommand{
 		{name: "list", desc: "Print every model id your group can route to", args: []string{"list"}},

@@ -6,11 +6,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 )
 
 // topicFS carries the handbook into the binary, so `everyapi docs` answers on a plane, behind a firewall, or before the user has ever logged in. Editing a topic is editing the .md file — there is no second copy of the text in Go.
 //
-//go:embed topics/*.md
+//go:embed topics/*.md topics/zh/*.md
 var topicFS embed.FS
 
 // topicOrder is the reading order of the handbook — an intended path from "what is this" to "run it yourself", not an alphabetical dump. `docs list` and the interactive picker both render it in this order.
@@ -21,6 +23,7 @@ var topicOrder = []string{
 	"quickstart",
 	"api",
 	"models",
+	"images",
 	"tokens",
 	"cli",
 	"use",
@@ -47,25 +50,38 @@ type Topic struct {
 }
 
 var (
-	loadOnce sync.Once
-	loaded   []Topic
-	loadErr  error
+	loadMu sync.Mutex
+	loaded = map[string][]Topic{}
 )
 
-// topics returns the parsed handbook. Parsing is one pass over embedded bytes with no I/O, done once per process.
+// topics returns the parsed handbook in the CLI's current language. Parsing is one pass over embedded bytes with no I/O, done once per language per process.
 func topics() ([]Topic, error) {
-	loadOnce.Do(func() {
-		for _, slug := range topicOrder {
-			raw, err := topicFS.ReadFile("topics/" + slug + ".md")
-			if err != nil {
-				loadErr = fmt.Errorf("docs topic %q is registered but not embedded: %w", slug, err)
-				return
-			}
-			title, summary := frontMatter(string(raw))
-			loaded = append(loaded, Topic{Slug: slug, Title: title, Summary: summary, Body: string(raw)})
+	return topicsIn(i18n.Language())
+}
+
+// topicsIn returns the handbook for lang. A topic translated into lang lives at topics/<lang>/<slug>.md and replaces the English page; every other topic stays English, so a partial translation never hides a page.
+func topicsIn(lang string) ([]Topic, error) {
+	loadMu.Lock()
+	defer loadMu.Unlock()
+	if cached, ok := loaded[lang]; ok {
+		return cached, nil
+	}
+	var out []Topic
+	for _, slug := range topicOrder {
+		raw, err := topicFS.ReadFile("topics/" + slug + ".md")
+		if err != nil {
+			return nil, fmt.Errorf("docs topic %q is registered but not embedded: %w", slug, err)
 		}
-	})
-	return loaded, loadErr
+		if lang != "" && lang != i18n.LangEn {
+			if localized, err := topicFS.ReadFile("topics/" + lang + "/" + slug + ".md"); err == nil {
+				raw = localized
+			}
+		}
+		title, summary := frontMatter(string(raw))
+		out = append(out, Topic{Slug: slug, Title: title, Summary: summary, Body: string(raw)})
+	}
+	loaded[lang] = out
+	return out, nil
 }
 
 // frontMatter pulls the display title and one-line summary out of a topic without a metadata header: the title is the leading `# ` heading, the summary the first paragraph under it, collapsed to a single line. Keeping both IN the markdown means the file renders correctly on GitHub and in the terminal from one source.

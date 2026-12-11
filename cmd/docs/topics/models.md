@@ -19,13 +19,11 @@ Always treat these as the authoritative answer to "what can I call". The set mov
 
 ```
 everyapi image a red fox in fresh snow, watercolor
-everyapi image "a ceramic mug" -m gpt-image-2 -n 2 -o ./out
-everyapi image "a poster" --size 1536x1024 --quality high
-echo "a lighthouse at dusk" | everyapi image
+everyapi image mj a lighthouse at dusk, oil painting
 everyapi image models                Image models your key can use
 ```
 
-`everyapi image` posts to `POST /v1/images/generations` with your relay key, so it is billed and routed like any other relay call, and saves each result as a file (URL results are downloaded, base64 results decoded). Without `-m` it picks a general-purpose model, the one `everyapi image models` marks with `*`. `--group` relays through the key assigned to that routing group, and `--json` prints the saved paths for scripts. Midjourney models are not offered here: they are submit-and-poll jobs on `/mj`, not `/v1/images`.
+`everyapi image` saves generated images to disk through your relay key, and `everyapi image mj` runs Midjourney jobs round by round. Both are covered in full by `everyapi docs images`.
 
 ## Model naming
 
