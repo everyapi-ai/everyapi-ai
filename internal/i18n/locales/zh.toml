@@ -81,6 +81,7 @@ everyapi — EveryAPI 命令行
   log <子>        请求日志：list / stat / summary
   usage           按日用量
   models <子>     模型目录：list / pricing / groups
+  image <提示词>    根据提示词生成图片并保存
   upstream        上游提供商健康状态（状态页汇总）
   perf            按模型性能（成功率 / 时延 / 吞吐）
   demand <子>     买方需求贴（list/my/show/submit/cancel/remove）
@@ -133,6 +134,7 @@ token = "管理 relay API token（list / create / key / revoke / …）"
 log = "请求日志：list / stat / summary"
 usage = "按日额度用量"
 models = "模型目录：list / pricing / groups"
+image = "根据提示词**生成图片**并保存"
 upstream = "上游提供商健康状态（状态页汇总）"
 perf = "按模型性能（成功率 / 时延 / 吞吐）"
 demand = "买方需求贴（list / my / show / submit / cancel / remove）"
@@ -235,6 +237,10 @@ list = "列出你的 token（key 已遮蔽）"
 list = "最近的日志条目（按时间倒序）"
 stat = "时间窗内的额度 / RPM / TPM 汇总"
 summary = "近 7 天按模型的消耗汇总"
+
+[launcher.subs.image]
+generate = "生成图片：everyapi image <提示词> [-m 模型] [-n 张数] [-o 目录]"
+models = "中转 key 可用的图片模型"
 
 [launcher.subs.models]
 list = "你所在分组可路由的全部模型 id"
@@ -1756,3 +1762,33 @@ search_more = "… 另有 %d 行"
 search_hint = "用 'everyapi docs <topic>' 阅读完整主题。"
 opening = "正在打开 %s"
 
+[image]
+usage = '''
+用法：everyapi image [generate] <提示词> [参数]
+      everyapi image models [--group <分组>] [--json]
+
+通过你的中转 API key 生成图片（和其他中转调用一样计费），并保存到本地。
+
+参数
+  -m, --model <id>   图片模型（默认从 'everyapi image models' 中挑选）
+  -n <张数>          生成张数，1-10（默认 1）
+  --size <宽x高>     如 1024x1024、1536x1024（不填用模型默认值）
+  --quality <q>      如 low / medium / high（不填用模型默认值）
+  -o, --out <目录>   保存位置（默认当前目录）
+  --group <分组>     使用分配到该路由分组的 key
+  --json             以 JSON 输出保存的路径
+
+提示词也可以从管道传入：echo "雪地里的红狐狸" | everyapi image'''
+no_prompt = "缺少提示词——作为参数传入（everyapi image 雪地里的红狐狸），或从管道传入"
+ask_prompt = "提示词："
+bad_n = "-n 必须在 1 到 %d 之间"
+bad_format = "未知的 --format %q（可用 text 或 json）"
+using_model = "使用 %s（用 -m 指定其他模型；'everyapi image models' 查看列表）"
+generating = "正在用 %s 生成……"
+saved = "已保存 %s"
+save_failed = "图片保存失败 %s"
+nothing_saved = "没有任何图片保存成功"
+no_image_models = "你的中转 key 没有可用的图片模型——用 'everyapi models list' 查看，或换一个 --group"
+no_relay_key = "账号上没有可用的中转 API key——请在 EveryAPI 控制台（%s）创建 API key，然后重新运行 'everyapi auth login'"
+no_relay_key_group = "分组 %q 下没有启用的中转 API key——请在 EveryAPI 控制台（%s）创建分配到该分组的 key，或去掉 --group"
+relay_key_rejected = "中转 API key 被拒绝（无效、过期、已禁用或额度用尽）——请充值，或运行 'everyapi token switch'"

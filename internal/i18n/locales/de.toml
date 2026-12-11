@@ -95,6 +95,7 @@ BEFEHLE
   log <Sub>       Anfrage-Log: list / stat / summary
   usage           Tag-für-Tag Quota-Nutzung
   models <Sub>    Modellkatalog: list / pricing / groups
+  image <prompt>  **Bilder** aus einem Prompt erzeugen und speichern
   upstream        Zustand der Upstream-Anbieter (Status-Page-Zusammenfassung)
   perf            Performance pro Modell (Erfolgsrate / Latenz / Durchsatz)
   demand <Sub>    Käuferseitige Marketplace-Einträge (list/my/show/submit/cancel/remove)
@@ -147,6 +148,7 @@ token = "Relay-API-Tokens verwalten (list / create / key / revoke / …)"
 log = "Anfrage-Log: list / stat / summary"
 usage = "Tag-für-Tag Quota-Nutzung"
 models = "Modellkatalog: list / pricing / groups"
+image = "**Bilder erzeugen** aus einem Prompt und speichern"
 upstream = "Zustand der Upstream-Anbieter (Status-Page-Zusammenfassung)"
 perf = "Performance pro Modell (Erfolgsrate / Latenz / Durchsatz)"
 demand = "Käuferseitige Marketplace-Einträge (list / my / show / submit / cancel / remove)"
@@ -249,6 +251,10 @@ list = "Deine Tokens auflisten (Keys maskiert)"
 list = "Letzte Log-Einträge (neueste zuerst)"
 stat = "Quota / RPM / TPM-Summen für das Fenster"
 summary = "Pro-Modell-Verbrauch der letzten 7 Tage"
+
+[launcher.subs.image]
+generate = "Bilder erzeugen: everyapi image <prompt> [-m Modell] [-n N] [-o Verz.]"
+models = "Bildmodelle, die dein Relay-Schlüssel nutzen kann"
 
 [launcher.subs.models]
 list = "Jede Model-ID, an die deine Gruppe routen kann"
@@ -1789,3 +1795,33 @@ search_more = "… und %d weitere Zeile(n)"
 search_hint = "Ein Thema vollständig lesen mit 'everyapi docs <topic>'."
 opening = "Öffne %s"
 
+[image]
+usage = '''
+Verwendung: everyapi image [generate] <prompt> [Optionen]
+            everyapi image models [--group <Name>] [--json]
+
+Erzeugt Bilder über deinen Relay-API-Schlüssel (abgerechnet wie jeder andere Relay-Aufruf) und speichert sie lokal.
+
+OPTIONEN
+  -m, --model <id>   Bildmodell (Standard: aus 'everyapi image models' gewählt)
+  -n <Anzahl>        Anzahl der Bilder, 1-10 (Standard 1)
+  --size <BxH>       z. B. 1024x1024 oder 1536x1024 (sonst Modellstandard)
+  --quality <q>      z. B. low / medium / high (sonst Modellstandard)
+  -o, --out <Verz.>  Speicherort (Standard: aktuelles Verzeichnis)
+  --group <Name>     den dieser Routing-Gruppe zugewiesenen Schlüssel nutzen
+  --json             gespeicherte Pfade als JSON ausgeben
+
+Der Prompt kann auch per Pipe übergeben werden: echo "ein roter Fuchs im Schnee" | everyapi image'''
+no_prompt = "kein Prompt — als Argumente übergeben (everyapi image ein roter Fuchs im Schnee) oder per Pipe"
+ask_prompt = "Prompt: "
+bad_n = "-n muss zwischen 1 und %d liegen"
+bad_format = "unbekanntes --format %q (text oder json)"
+using_model = "Verwende %s (anderes mit -m; Liste mit 'everyapi image models')"
+generating = "Erzeuge mit %s…"
+saved = "Gespeichert %s"
+save_failed = "Bild konnte nicht gespeichert werden %s"
+nothing_saved = "kein Bild konnte gespeichert werden"
+no_image_models = "dein Relay-Schlüssel kann kein Bildmodell nutzen — prüfe 'everyapi models list' oder versuche eine andere --group"
+no_relay_key = "kein nutzbarer Relay-API-Schlüssel im Konto — erstelle einen im EveryAPI-Dashboard (%s) und führe danach 'everyapi auth login' erneut aus"
+no_relay_key_group = "kein aktiver Relay-API-Schlüssel in Gruppe %q — erstelle im EveryAPI-Dashboard (%s) einen dieser Gruppe zugewiesenen oder lass --group weg"
+relay_key_rejected = "der Relay-API-Schlüssel wurde abgelehnt (ungültig, abgelaufen, deaktiviert oder kein Guthaben) — lade auf oder führe 'everyapi token switch' aus"

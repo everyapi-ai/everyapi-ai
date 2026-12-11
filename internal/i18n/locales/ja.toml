@@ -91,6 +91,7 @@ everyapi — EveryAPI CLI
   log <sub>       リクエストログ: list / stat / summary
   usage           日別のクォータ使用量
   models <sub>    モデルカタログ: list / pricing / groups
+  image <プロンプト>   プロンプトから画像を生成して保存
   upstream        上流プロバイダの稼働状況 (ステータスページ集計)
   perf            モデル別パフォーマンス (成功率 / レイテンシ / スループット)
   demand <sub>    バイヤー側マーケットプレイス投稿 (list/my/show/submit/cancel/remove)
@@ -143,6 +144,7 @@ token = "リレー API トークン管理 (list / create / key / revoke / …)"
 log = "リクエストログ: list / stat / summary"
 usage = "日別のクォータ使用量"
 models = "モデルカタログ: list / pricing / groups"
+image = "プロンプトから**画像を生成**して保存"
 upstream = "上流プロバイダの稼働状況 (ステータスページ集計)"
 perf = "モデル別パフォーマンス (成功率 / レイテンシ / スループット)"
 demand = "バイヤー側マーケットプレイス投稿 (list / my / show / submit / cancel / remove)"
@@ -245,6 +247,10 @@ list = "自分のトークン一覧（キーはマスク表示）"
 list = "最近のログエントリ（新しい順）"
 stat = "期間内のクォータ / RPM / TPM 集計"
 summary = "直近 7 日のモデル別消費サマリ"
+
+[launcher.subs.image]
+generate = "画像生成：everyapi image <プロンプト> [-m モデル] [-n 枚数] [-o ディレクトリ]"
+models = "リレーキーで使える画像モデル"
 
 [launcher.subs.models]
 list = "あなたのグループがルーティング可能な全モデル ID"
@@ -1780,3 +1786,34 @@ search_count = "%d 件一致"
 search_more = "… 他 %d 行"
 search_hint = "'everyapi docs <topic>' でトピック全文を読めます。"
 opening = "%s を開いています"
+
+[image]
+usage = '''
+使い方：everyapi image [generate] <プロンプト> [フラグ]
+        everyapi image models [--group <名前>] [--json]
+
+リレー API キーで画像を生成し（他のリレー呼び出しと同じく課金）、ローカルに保存します。
+
+フラグ
+  -m, --model <id>   画像モデル（既定：'everyapi image models' から自動選択）
+  -n <枚数>          生成枚数、1-10（既定 1）
+  --size <幅x高さ>   例 1024x1024、1536x1024（省略時はモデル既定）
+  --quality <q>      例 low / medium / high（省略時はモデル既定）
+  -o, --out <dir>    保存先（既定：カレントディレクトリ）
+  --group <名前>     このルーティンググループに割り当てたキーを使用
+  --json             保存先パスを JSON で出力
+
+プロンプトはパイプでも渡せます：echo "雪の中の赤いキツネ" | everyapi image'''
+no_prompt = "プロンプトがありません——引数で渡すか（everyapi image 雪の中の赤いキツネ）、パイプで渡してください"
+ask_prompt = "プロンプト："
+bad_n = "-n は 1 から %d の間で指定してください"
+bad_format = "不明な --format %q（text か json）"
+using_model = "%s を使用します（-m で変更、一覧は 'everyapi image models'）"
+generating = "%s で生成中…"
+saved = "保存しました %s"
+save_failed = "画像を保存できませんでした %s"
+nothing_saved = "保存できた画像はありません"
+no_image_models = "リレーキーで使える画像モデルがありません——'everyapi models list' を確認するか、別の --group を試してください"
+no_relay_key = "アカウントに使えるリレー API キーがありません——EveryAPI ダッシュボード（%s）で API キーを作成し、'everyapi auth login' を再実行してください"
+no_relay_key_group = "グループ %q に有効なリレー API キーがありません——EveryAPI ダッシュボード（%s）でそのグループのキーを作成するか、--group を外してください"
+relay_key_rejected = "リレー API キーが拒否されました（無効、期限切れ、無効化、または残高不足）——チャージするか 'everyapi token switch' を実行してください"

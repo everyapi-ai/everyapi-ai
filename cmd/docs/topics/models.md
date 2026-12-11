@@ -15,6 +15,18 @@ Over HTTP, the same catalog is `GET /v1/models` — and `GET /v1beta/models` for
 
 Always treat these as the authoritative answer to "what can I call". The set moves as channels are mounted and retired, and a hardcoded model list in your own code will drift.
 
+## Generating images
+
+```
+everyapi image a red fox in fresh snow, watercolor
+everyapi image "a ceramic mug" -m gpt-image-2 -n 2 -o ./out
+everyapi image "a poster" --size 1536x1024 --quality high
+echo "a lighthouse at dusk" | everyapi image
+everyapi image models                Image models your key can use
+```
+
+`everyapi image` posts to `POST /v1/images/generations` with your relay key, so it is billed and routed like any other relay call, and saves each result as a file (URL results are downloaded, base64 results decoded). Without `-m` it picks a general-purpose model, the one `everyapi image models` marks with `*`. `--group` relays through the key assigned to that routing group, and `--json` prints the saved paths for scripts. Midjourney models are not offered here: they are submit-and-poll jobs on `/mj`, not `/v1/images`.
+
 ## Model naming
 
 Model ids pass through under the upstream vendor's own name: `gpt-4o`, `claude-opus-4-7`, `gemini-2.5-pro`, `deepseek-chat`. There is no EveryAPI-specific renaming scheme to learn, and no prefix to strip.

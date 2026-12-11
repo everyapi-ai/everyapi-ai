@@ -90,6 +90,7 @@ COMMANDS
   **use** <tool>      Launch a **third-party CLI** (claude / codex / gemini / hermes) via EveryAPI
   **token** <sub>     Manage relay **API tokens** (list / show / create / update / key / revoke / usage)
   **models** <sub>    **Model catalog**: list / pricing / groups
+  **image** <prompt>  Generate **images** from a prompt and save them
   **seller** <sub>    **Channel-marketplace** seller commands
 __ADMIN_BLOCK__
   **edge** <sub>      **BYO-GPU** supplier agent (docker + ollama)
@@ -134,6 +135,7 @@ token = "Manage relay **API tokens** (list / create / key / revoke / …)"
 log = "**Request log**: list / stat / summary"
 usage = "**Day-by-day** quota usage"
 models = "**Model catalog**: list / pricing / groups"
+image = "**Generate images** from a prompt and save them"
 upstream = "Upstream **provider health** (status-page rollup)"
 perf = "Per-model **performance** (success rate / latency / throughput)"
 demand = "Buyer-side **marketplace** postings (list / my / show / submit / cancel / remove)"
@@ -236,6 +238,10 @@ switch = "Choose the default API key used by the CLI"
 list = "Recent log entries (newest first)"
 stat = "Quota / RPM / TPM totals for the window"
 summary = "Per-model spend over the last 7d"
+
+[launcher.subs.image]
+generate = "Generate images: everyapi image <prompt> [-m model] [-n N] [-o dir]"
+models = "Image models your relay key can use"
 
 [launcher.subs.models]
 list = "Print every model id your group can route to"
@@ -1771,3 +1777,33 @@ search_more = "… and %d more line(s)"
 search_hint = "Read a topic in full with 'everyapi docs <topic>'."
 opening = "Opening %s"
 
+[image]
+usage = '''
+usage: everyapi image [generate] <prompt> [flags]
+       everyapi image models [--group <name>] [--json]
+
+Generates images through your relay API key (billed like any other relay call) and saves them to disk.
+
+FLAGS
+  -m, --model <id>   image model (default: picked from 'everyapi image models')
+  -n <count>         number of images, 1-10 (default 1)
+  --size <WxH>       e.g. 1024x1024 or 1536x1024 (model default when omitted)
+  --quality <q>      e.g. low / medium / high (model default when omitted)
+  -o, --out <dir>    where to save (default: current directory)
+  --group <name>     relay through the key assigned to this routing group
+  --json             print the saved paths as JSON
+
+The prompt can also be piped in: echo "a red fox in snow" | everyapi image'''
+no_prompt = "no prompt — pass it as arguments (everyapi image a red fox in snow) or pipe it in"
+ask_prompt = "Prompt: "
+bad_n = "-n must be between 1 and %d"
+bad_format = "unknown --format %q (use text or json)"
+using_model = "Using %s (pick another with -m; list with 'everyapi image models')"
+generating = "Generating with %s…"
+saved = "Saved %s"
+save_failed = "could not save image %s"
+nothing_saved = "no image could be saved"
+no_image_models = "your relay key cannot route to any image model — check 'everyapi models list' or try another --group"
+no_relay_key = "no usable relay API key on your account — create an API key in the EveryAPI dashboard (%s), then run 'everyapi auth login' again"
+no_relay_key_group = "no enabled relay API key in group %q — create one assigned to that group in the EveryAPI dashboard (%s), or drop --group"
+relay_key_rejected = "the relay API key was rejected (invalid, expired, disabled or out of quota) — top up, or run 'everyapi token switch'"

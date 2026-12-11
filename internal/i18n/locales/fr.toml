@@ -96,6 +96,7 @@ COMMANDES
   log <sub>       Journal des requêtes : list / stat / summary
   usage           Utilisation de quota jour par jour
   models <sub>    Catalogue de modèles : list / pricing / groups
+  image <prompt>  Générer des **images** à partir d'un prompt et les enregistrer
   upstream        Santé des fournisseurs upstream (synthèse de la page d'état)
   perf            Performance par modèle (taux de succès / latence / débit)
   demand <sub>    Annonces marketplace côté acheteur (list/my/show/submit/cancel/remove)
@@ -148,6 +149,7 @@ token = "Gérer les tokens de relais (list / create / key / revoke / …)"
 log = "Journal des requêtes : list / stat / summary"
 usage = "Utilisation de quota jour par jour"
 models = "Catalogue de modèles : list / pricing / groups"
+image = "**Générer des images** à partir d'un prompt et les enregistrer"
 upstream = "Santé des fournisseurs upstream (synthèse de la page d'état)"
 perf = "Performance par modèle (taux de succès / latence / débit)"
 demand = "Annonces marketplace côté acheteur (list / my / show / submit / cancel / remove)"
@@ -250,6 +252,10 @@ list = "Lister tes tokens (clés masquées)"
 list = "Entrées de log récentes (les plus récentes d'abord)"
 stat = "Totaux de quota / RPM / TPM pour la fenêtre"
 summary = "Dépense par modèle sur les 7 derniers jours"
+
+[launcher.subs.image]
+generate = "Générer des images : everyapi image <prompt> [-m modèle] [-n N] [-o dossier]"
+models = "Modèles d'image utilisables par votre clé relais"
 
 [launcher.subs.models]
 list = "Afficher tous les id de modèles auxquels ton groupe peut router"
@@ -1794,3 +1800,33 @@ search_more = "… et %d ligne(s) de plus"
 search_hint = "Lisez un sujet en entier avec 'everyapi docs <topic>'."
 opening = "Ouverture de %s"
 
+[image]
+usage = '''
+usage : everyapi image [generate] <prompt> [options]
+        everyapi image models [--group <nom>] [--json]
+
+Génère des images avec votre clé API relais (facturées comme tout autre appel relais) et les enregistre sur le disque.
+
+OPTIONS
+  -m, --model <id>   modèle d'image (par défaut : choisi dans 'everyapi image models')
+  -n <nombre>        nombre d'images, 1-10 (par défaut 1)
+  --size <LxH>       ex. 1024x1024 ou 1536x1024 (défaut du modèle si omis)
+  --quality <q>      ex. low / medium / high (défaut du modèle si omis)
+  -o, --out <dir>    dossier de sortie (par défaut : dossier courant)
+  --group <nom>      utiliser la clé attribuée à ce groupe de routage
+  --json             afficher les chemins enregistrés en JSON
+
+Le prompt peut aussi être passé par un pipe : echo "un renard roux dans la neige" | everyapi image'''
+no_prompt = "aucun prompt — passez-le en arguments (everyapi image un renard roux dans la neige) ou par un pipe"
+ask_prompt = "Prompt : "
+bad_n = "-n doit être compris entre 1 et %d"
+bad_format = "--format %q inconnu (text ou json)"
+using_model = "Utilisation de %s (autre modèle avec -m ; liste avec 'everyapi image models')"
+generating = "Génération avec %s…"
+saved = "Enregistrée %s"
+save_failed = "impossible d'enregistrer l'image %s"
+nothing_saved = "aucune image n'a pu être enregistrée"
+no_image_models = "votre clé relais ne peut utiliser aucun modèle d'image — vérifiez 'everyapi models list' ou essayez un autre --group"
+no_relay_key = "aucune clé API relais utilisable sur votre compte — créez-en une dans le tableau de bord EveryAPI (%s), puis relancez 'everyapi auth login'"
+no_relay_key_group = "aucune clé API relais active dans le groupe %q — créez-en une attribuée à ce groupe dans le tableau de bord EveryAPI (%s), ou retirez --group"
+relay_key_rejected = "la clé API relais a été refusée (invalide, expirée, désactivée ou sans crédit) — rechargez ou lancez 'everyapi token switch'"

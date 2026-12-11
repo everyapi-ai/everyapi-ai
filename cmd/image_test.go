@@ -1,0 +1,168 @@
+package cmd
+
+import (
+	"context"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/everyapi-ai/everyapi-sdk/api"
+)
+
+var pngHeader = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+
+func TestParseImageGenerateArgsAcceptsFlagsAroundThePrompt(t *testing.T) {
+	opts, err := parseImageGenerateArgs([]string{"a", "red", "fox", "-m", "gpt-image-2", "in", "snow", "-n", "3", "--size", "1536x1024", "-o", "out", "--json"}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.prompt != "a red fox in snow" || opts.model != "gpt-image-2" || opts.n != 3 || opts.size != "1536x1024" || opts.outDir != "out" || !opts.asJSON {
+		t.Fatalf("opts = %+v", opts)
+	}
+}
+
+func TestParseImageGenerateArgsTreatsEverythingAfterDoubleDashAsPrompt(t *testing.T) {
+	opts, err := parseImageGenerateArgs([]string{"--model", "m", "--", "-n", "is", "part", "of", "it"}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.prompt != "-n is part of it" || opts.n != 1 {
+		t.Fatalf("opts = %+v", opts)
+	}
+}
+
+func TestParseImageGenerateArgsReadsPipedPrompt(t *testing.T) {
+	opts, err := parseImageGenerateArgs([]string{"-m", "m"}, strings.NewReader("a lighthouse\nat dusk\n"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.prompt != "a lighthouse\nat dusk" {
+		t.Fatalf("prompt = %q", opts.prompt)
+	}
+}
+
+func TestParseImageGenerateArgsAsksAtATerminal(t *testing.T) {
+	opts, err := parseImageGenerateArgs(nil, strings.NewReader("a fox\nignored second line\n"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.prompt != "a fox" {
+		t.Fatalf("prompt = %q", opts.prompt)
+	}
+}
+
+func TestParseImageGenerateArgsRejectsBadInput(t *testing.T) {
+	for name, args := range map[string][]string{
+		"no prompt":  nil,
+		"n too low":  {"p", "-n", "0"},
+		"n too high": {"p", "-n", "11"},
+		"bad format": {"p", "--format", "yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseImageGenerateArgs(args, strings.NewReader(""), false); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+	opts, err := parseImageGenerateArgs([]string{"p", "--format", "json"}, nil, true)
+	if err != nil || !opts.asJSON {
+		t.Fatalf("--format json: %+v %v", opts, err)
+	}
+}
+
+func TestImageModelIDsKeepsOnlyImageEndpointsAndDropsMidjourney(t *testing.T) {
+	catalog := []api.RelayModel{
+		{ID: "gpt-5.5", SupportedEndpointTypes: []string{"openai"}},
+		{ID: "imagen-4-standard", SupportedEndpointTypes: []string{"image-generation", "gemini"}},
+		{ID: "gpt-image-2", SupportedEndpointTypes: []string{"image-generation", "openai"}},
+		{ID: "mj_imagine", SupportedEndpointTypes: []string{"image-generation"}},
+	}
+	got := imageModelIDs(catalog)
+	if strings.Join(got, ",") != "gpt-image-2,imagen-4-standard" {
+		t.Fatalf("ids = %v", got)
+	}
+}
+
+func TestDefaultImageModelFollowsPreferenceThenCatalogue(t *testing.T) {
+	if got := defaultImageModel([]string{"aaa-image", "imagen-4-standard", "gpt-image-2"}); got != "gpt-image-2" {
+		t.Fatalf("preferred: %q", got)
+	}
+	if got := defaultImageModel([]string{"aaa-image", "zzz-image"}); got != "aaa-image" {
+		t.Fatalf("fallback: %q", got)
+	}
+	if got := defaultImageModel(nil); got != "" {
+		t.Fatalf("empty: %q", got)
+	}
+}
+
+func TestImageCountParamOmitsSingleImage(t *testing.T) {
+	if imageCountParam(1) != 0 || imageCountParam(4) != 4 {
+		t.Fatal("n=1 must be omitted, n>1 passed through")
+	}
+}
+
+func TestImageBytesDecodesEveryResultShape(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("a result download must not carry credentials")
+		}
+		_, _ = w.Write(pngHeader)
+	}))
+	defer srv.Close()
+	b64 := base64.StdEncoding.EncodeToString(pngHeader)
+	for name, img := range map[string]api.GeneratedImage{
+		"base64":   {B64JSON: b64},
+		"data url": {URL: "data:image/png;base64," + b64},
+		"http url": {URL: srv.URL + "/1.png"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := imageBytes(context.Background(), img)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != string(pngHeader) {
+				t.Fatalf("data = %q", data)
+			}
+		})
+	}
+	if _, err := imageBytes(context.Background(), api.GeneratedImage{URL: "file:///etc/passwd"}); err == nil {
+		t.Fatal("a non-http URL must be refused")
+	}
+	if _, err := imageBytes(context.Background(), api.GeneratedImage{}); err == nil {
+		t.Fatal("an empty result must be an error")
+	}
+}
+
+func TestWriteImageFileNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	first, err := writeImageFile(dir, "everyapi-x-1", pngHeader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := writeImageFile(dir, "everyapi-x-1", pngHeader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(first) != "everyapi-x-1.png" || filepath.Base(second) != "everyapi-x-1-2.png" {
+		t.Fatalf("names = %s, %s", first, second)
+	}
+	if data, _ := os.ReadFile(first); string(data) != string(pngHeader) {
+		t.Fatal("first file was modified")
+	}
+}
+
+func TestImageExtensionSniffsContent(t *testing.T) {
+	if imageExtension([]byte("\xff\xd8\xff\xe0")) != ".jpg" {
+		t.Fatal("jpeg")
+	}
+	if imageExtension([]byte("RIFF\x00\x00\x00\x00WEBPVP8 ")) != ".webp" {
+		t.Fatal("webp")
+	}
+	if imageExtension(pngHeader) != ".png" {
+		t.Fatal("png")
+	}
+}

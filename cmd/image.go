@@ -1,0 +1,456 @@
+package cmd
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
+	"github.com/everyapi-ai/everyapi-sdk/api"
+	"github.com/everyapi-ai/everyapi-sdk/config"
+)
+
+// imageModelPreference orders the defaults `everyapi image` picks when -m is omitted: general-purpose generators first, so a caller who just wants a picture gets a capable model rather than whichever id sorts first. Ids absent from the caller's catalogue are skipped; when none is present the first catalogue image model is used.
+var imageModelPreference = []string{
+	"gpt-image-2",
+	"gemini-3.1-flash-image",
+	"gemini-nano-banana-3",
+	"imagen-4-standard",
+	"doubao-seedream-5.0-pro",
+}
+
+// midjourneyModelRE matches the Midjourney models. They are submit-and-poll jobs on /mj, not /v1/images, so they must never be offered here even if a catalogue tags them as image models.
+var midjourneyModelRE = regexp.MustCompile(`(?i)^(midjourney|mj[-_])`)
+
+const (
+	maxImagesPerRequest = 10
+	imageDownloadLimit  = 64 << 20
+	imageDownloadWait   = 2 * time.Minute
+	imageRequestWait    = 6 * time.Minute
+)
+
+// Image implements `everyapi image`: generate images through the caller's relay key and save them to disk.
+//
+//	everyapi image [generate] <prompt> [flags]   generate and save
+//	everyapi image models [--group g]            image models the key can route to
+func Image(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "help", "--help", "-h":
+			cliout.Println(i18n.T("image.usage"))
+			return nil
+		case "models":
+			return imageModels(args[1:])
+		case "generate":
+			args = args[1:]
+		}
+	}
+	return imageGenerate(args)
+}
+
+type imageGenerateOptions struct {
+	prompt  string
+	model   string
+	n       int
+	size    string
+	quality string
+	outDir  string
+	group   string
+	asJSON  bool
+}
+
+// parseImageGenerateArgs accepts flags before, after or between the words of the prompt, so `everyapi image a red fox -m gpt-image-2` works the way it reads. Everything after `--` is prompt text, which is how a prompt starting with a dash is passed.
+func parseImageGenerateArgs(args []string, stdin io.Reader, stdinIsTTY bool) (imageGenerateOptions, error) {
+	var opts imageGenerateOptions
+	fs := flag.NewFlagSet("image", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&opts.model, "model", "", "")
+	fs.StringVar(&opts.model, "m", "", "")
+	fs.IntVar(&opts.n, "n", 1, "")
+	fs.StringVar(&opts.size, "size", "", "")
+	fs.StringVar(&opts.quality, "quality", "", "")
+	fs.StringVar(&opts.outDir, "out", ".", "")
+	fs.StringVar(&opts.outDir, "o", ".", "")
+	fs.StringVar(&opts.group, "group", "", "")
+	fs.BoolVar(&opts.asJSON, "json", false, "")
+	format := fs.String("format", "", "")
+
+	var words, tail []string
+	for i, arg := range args {
+		if arg == "--" {
+			tail = args[i+1:]
+			args = args[:i]
+			break
+		}
+	}
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return opts, err
+			}
+			return opts, fmt.Errorf("%v\n%s", err, i18n.T("image.usage"))
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			break
+		}
+		words = append(words, rest[0])
+		args = rest[1:]
+	}
+	words = append(words, tail...)
+	opts.prompt = strings.TrimSpace(strings.Join(words, " "))
+
+	switch *format {
+	case "", "text":
+	case "json":
+		opts.asJSON = true
+	default:
+		return opts, fmt.Errorf(i18n.T("image.bad_format"), *format)
+	}
+	if opts.n < 1 || opts.n > maxImagesPerRequest {
+		return opts, fmt.Errorf(i18n.T("image.bad_n"), maxImagesPerRequest)
+	}
+	// A prompt piped in (`echo ... | everyapi image`) keeps long or multi-line text out of the shell's quoting rules and the process list. At a terminal — including the launcher's "generate" entry, which passes no words — ask for it instead.
+	if opts.prompt == "" && stdin != nil {
+		if stdinIsTTY {
+			fmt.Fprint(os.Stderr, i18n.T("image.ask_prompt"))
+			line, err := bufio.NewReader(stdin).ReadString('\n')
+			if err != nil && !errors.Is(err, io.EOF) {
+				return opts, fmt.Errorf("read prompt: %w", err)
+			}
+			opts.prompt = strings.TrimSpace(line)
+		} else {
+			data, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+			if err != nil {
+				return opts, fmt.Errorf("read prompt from stdin: %w", err)
+			}
+			opts.prompt = strings.TrimSpace(string(data))
+		}
+	}
+	if opts.prompt == "" {
+		return opts, errors.New(i18n.T("image.no_prompt"))
+	}
+	return opts, nil
+}
+
+func imageGenerate(args []string) error {
+	opts, err := parseImageGenerateArgs(args, os.Stdin, term.IsTerminal(int(os.Stdin.Fd())))
+	if errors.Is(err, flag.ErrHelp) {
+		cliout.Println(i18n.T("image.usage"))
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	client, err := imageRelayClient(opts.group)
+	if err != nil {
+		return err
+	}
+	ctx, stop := cliout.SignalCtx()
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, imageRequestWait)
+	defer cancel()
+
+	model := opts.model
+	if model == "" {
+		catalog, err := client.RelayModelCatalog(ctx)
+		if err != nil {
+			return imageRelayErr(err)
+		}
+		model = defaultImageModel(imageModelIDs(catalog))
+		if model == "" {
+			return errors.New(i18n.T("image.no_image_models"))
+		}
+		fmt.Fprintf(os.Stderr, i18n.T("image.using_model")+"\n", cliout.Sanitize(model))
+	}
+
+	if err := os.MkdirAll(opts.outDir, 0o755); err != nil {
+		return fmt.Errorf("create output directory: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, i18n.T("image.generating")+"\n", cliout.Sanitize(model))
+	images, err := client.GenerateImages(ctx, api.ImageGenerationRequest{
+		Model:   model,
+		Prompt:  opts.prompt,
+		N:       imageCountParam(opts.n),
+		Size:    opts.size,
+		Quality: opts.quality,
+	})
+	if err != nil {
+		return imageRelayErr(err)
+	}
+
+	stamp := time.Now().Format("20060102-150405")
+	type savedImage struct {
+		Path          string `json:"path"`
+		URL           string `json:"url,omitempty"`
+		RevisedPrompt string `json:"revised_prompt,omitempty"`
+	}
+	saved := make([]savedImage, 0, len(images))
+	var failures []string
+	for i, img := range images {
+		data, err := imageBytes(ctx, img)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("#%d: %v", i+1, err))
+			continue
+		}
+		path, err := writeImageFile(opts.outDir, fmt.Sprintf("everyapi-%s-%d", stamp, i+1), data)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("#%d: %v", i+1, err))
+			continue
+		}
+		saved = append(saved, savedImage{Path: path, URL: img.URL, RevisedPrompt: img.RevisedPrompt})
+	}
+
+	if opts.asJSON {
+		out, _ := json.MarshalIndent(struct {
+			Model  string       `json:"model"`
+			Images []savedImage `json:"images"`
+			Errors []string     `json:"errors,omitempty"`
+		}{model, saved, failures}, "", "  ")
+		fmt.Println(string(out))
+	} else {
+		for _, img := range saved {
+			cliout.Printf(i18n.T("image.saved")+"\n", img.Path)
+			if img.RevisedPrompt != "" {
+				cliout.Printf("  %s\n", cliout.Sanitize(img.RevisedPrompt))
+			}
+		}
+		for _, f := range failures {
+			fmt.Fprintf(os.Stderr, i18n.T("image.save_failed")+"\n", cliout.Sanitize(f))
+		}
+	}
+	if len(saved) == 0 {
+		return errors.New(i18n.T("image.nothing_saved"))
+	}
+	return nil
+}
+
+func imageModels(args []string) error {
+	fs := flag.NewFlagSet("image models", flag.ContinueOnError)
+	group := fs.String("group", "", "")
+	asJSON := fs.Bool("json", false, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q\n%s", fs.Arg(0), i18n.T("image.usage"))
+	}
+	client, err := imageRelayClient(*group)
+	if err != nil {
+		return err
+	}
+	catalog, err := client.RelayModelCatalog(cliout.WithCtx())
+	if err != nil {
+		return imageRelayErr(err)
+	}
+	ids := imageModelIDs(catalog)
+	if *asJSON {
+		out, _ := json.MarshalIndent(struct {
+			Default string   `json:"default"`
+			Models  []string `json:"models"`
+		}{defaultImageModel(ids), ids}, "", "  ")
+		fmt.Println(string(out))
+		return nil
+	}
+	if len(ids) == 0 {
+		cliout.Println(i18n.T("image.no_image_models"))
+		return nil
+	}
+	def := defaultImageModel(ids)
+	for _, id := range ids {
+		marker := "  "
+		if id == def {
+			marker = "* "
+		}
+		cliout.Printf("%s%s\n", marker, cliout.Sanitize(id))
+	}
+	return nil
+}
+
+// imageRelayClient resolves the relay key the generation is billed to. The login token cannot relay; the same key `everyapi use` launches tools with does.
+func imageRelayClient(group string) (*api.Client, error) {
+	creds, err := config.Load()
+	if errors.Is(err, config.ErrNoCredentials) {
+		return nil, errors.New(i18n.T("auth.not_logged_in"))
+	}
+	if err != nil {
+		return nil, err
+	}
+	gw := config.ResolveAPIBaseForBase(creds.APIBase)
+	key, err := resolveRelayKey(creds, group)
+	switch {
+	case err == nil:
+		return api.New(gw, key), nil
+	case errors.Is(err, errNoRelayKeyForGroup):
+		return nil, fmt.Errorf(i18n.T("image.no_relay_key_group"), group, api.WebOriginFromBase(gw))
+	case errors.Is(err, errNoRelayKey):
+		return nil, fmt.Errorf(i18n.T("image.no_relay_key"), api.WebOriginFromBase(gw))
+	case api.IsUnauthorized(err):
+		return nil, errors.New(i18n.T("auth.session_expired"))
+	default:
+		return nil, err
+	}
+}
+
+func imageRelayErr(err error) error {
+	if api.IsUnauthorized(err) {
+		return errors.New(i18n.T("image.relay_key_rejected"))
+	}
+	var ae *api.APIError
+	if errors.As(err, &ae) && ae.Message != "" {
+		return fmt.Errorf("%d: %s", ae.StatusCode, cliout.Sanitize(ae.Message))
+	}
+	return err
+}
+
+// imageModelIDs is the sorted set of catalogue models that answer /v1/images/generations.
+func imageModelIDs(catalog []api.RelayModel) []string {
+	var ids []string
+	for _, m := range catalog {
+		if midjourneyModelRE.MatchString(m.ID) {
+			continue
+		}
+		for _, t := range m.SupportedEndpointTypes {
+			if t == api.EndpointTypeImageGeneration {
+				ids = append(ids, m.ID)
+				break
+			}
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func defaultImageModel(ids []string) string {
+	available := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		available[id] = true
+	}
+	for _, id := range imageModelPreference {
+		if available[id] {
+			return id
+		}
+	}
+	if len(ids) > 0 {
+		return ids[0]
+	}
+	return ""
+}
+
+// imageCountParam leaves n unset for a single image: some providers reject an explicit n (dall-e-3 accepts only 1 and still 400s on "n":1 behind some proxies), and 1 is everyone's default anyway.
+func imageCountParam(n int) int {
+	if n <= 1 {
+		return 0
+	}
+	return n
+}
+
+func imageBytes(ctx context.Context, img api.GeneratedImage) ([]byte, error) {
+	if img.B64JSON != "" {
+		data, err := base64.StdEncoding.DecodeString(img.B64JSON)
+		if err != nil {
+			return nil, fmt.Errorf("decode base64 image: %w", err)
+		}
+		return data, nil
+	}
+	if img.URL == "" {
+		return nil, errors.New("the response carried neither a URL nor image data")
+	}
+	if strings.HasPrefix(img.URL, "data:") {
+		comma := strings.IndexByte(img.URL, ',')
+		if comma < 0 || !strings.Contains(img.URL[:comma], ";base64") {
+			return nil, errors.New("unsupported data URL")
+		}
+		return base64.StdEncoding.DecodeString(img.URL[comma+1:])
+	}
+	return downloadImage(ctx, img.URL)
+}
+
+// downloadImage fetches a provider-hosted result. No credentials are attached: the URL is the provider's or the gateway's signed link, and the relay key must not travel to whatever host a response names.
+func downloadImage(ctx context.Context, raw string) ([]byte, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil, fmt.Errorf("unsupported image URL %q", cliout.Sanitize(raw))
+	}
+	ctx, cancel := context.WithTimeout(ctx, imageDownloadWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download image: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("download image: HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, imageDownloadLimit+1))
+	if err != nil {
+		return nil, fmt.Errorf("download image: %w", err)
+	}
+	if len(data) > imageDownloadLimit {
+		return nil, fmt.Errorf("image exceeds %d bytes", imageDownloadLimit)
+	}
+	return data, nil
+}
+
+// writeImageFile names the file by its sniffed content type and never overwrites: an existing name gets a numeric suffix, created with O_EXCL so a concurrent run cannot clobber it either.
+func writeImageFile(dir, base string, data []byte) (string, error) {
+	ext := imageExtension(data)
+	for attempt := 0; attempt < 100; attempt++ {
+		name := base + ext
+		if attempt > 0 {
+			name = fmt.Sprintf("%s-%d%s", base, attempt+1, ext)
+		}
+		path := filepath.Join(dir, name)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if _, err := f.Write(data); err != nil {
+			f.Close()
+			os.Remove(path)
+			return "", err
+		}
+		if err := f.Close(); err != nil {
+			return "", err
+		}
+		return path, nil
+	}
+	return "", fmt.Errorf("no free file name for %s in %s", base, dir)
+}
+
+func imageExtension(data []byte) string {
+	switch http.DetectContentType(data) {
+	case "image/jpeg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	case "image/png":
+		return ".png"
+	}
+	return ".png"
+}

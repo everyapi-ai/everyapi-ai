@@ -339,6 +339,10 @@ var commands = []command{
 		{name: "perf", desc: "Per-model performance (success rate / latency / throughput)", args: []string{"perf"}},
 		{name: "upstream", desc: "Upstream provider health (status-page rollup)", args: []string{"upstream"}},
 	}},
+	{name: "image", desc: "Generate images from a prompt and save them", requireLogin: true, run: cmd.Image, subs: []subcommand{
+		{name: "generate", desc: "Generate images: everyapi image <prompt> [-m model] [-n N] [-o dir]", args: []string{"generate"}},
+		{name: "models", desc: "Image models your relay key can use", args: []string{"models"}},
+	}},
 	{name: "models", desc: "Model catalog: list / pricing / groups", requireLogin: true, run: models.Run, subs: []subcommand{
 		{name: "list", desc: "Print every model id your group can route to", args: []string{"list"}},
 		{name: "pricing", desc: "Per-model rate sheet", args: []string{"pricing"}},
@@ -739,7 +743,7 @@ var commandGroup = map[string]string{
 	// Account & billing (auth=login/logout/status; account=user+ subscription; wallet absorbs topup — see the dispatchers)
 	"auth": "account", "account": "account", "wallet": "account", "checkin": "account",
 	// Using the API
-	"use": "api", "token": "api", "models": "api",
+	"use": "api", "token": "api", "models": "api", "image": "api",
 	// tmux sits next to `use` rather than with the tools: it exists only to manage the sessions `use` leaves running, and that adjacency is where someone looking for "the session I walked away from" will look.
 	"tmux": "api", "sessions": "api", "clean": "api",
 	// (stats merged into the API/data category — no separate insights group)
