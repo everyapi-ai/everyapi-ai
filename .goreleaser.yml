@@ -109,6 +109,9 @@ release:
     name: everyapi-ai
   name_template: "EveryAPI CLI {{ .Version }}"
   mode: append
+  # Let a second GoReleaser attempt (cli-release.yml retries once) resume the draft a failed upload left behind and overwrite its partial assets, rather than stopping on the existing release.
+  use_existing_draft: true
+  replace_existing_artifacts: true
   # Compare link + install one-liner under the auto-generated changelog. `{{ .PreviousTag }}` is goreleaser-builtin (the v* tag immediately before .Tag in chronological order). Render as plain markdown so it picks up GitHub's auto-link rendering.
   footer: |
 
