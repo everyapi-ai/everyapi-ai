@@ -79,6 +79,58 @@ func TestDeepSeekHarnessPreparationPreservesUserConfigAndWritesPrivateCredential
 	}
 }
 
+func TestDeepSeekHarnessDefaultOnlyOnFirstLaunch(t *testing.T) {
+	for _, tc := range []struct{ name, existing, want string }{
+		{"fresh", "", "everyapi"},
+		{"selected by user", "settings.yaml", "personal"},
+		{"migrated settings", "profiles", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("DSH_HOME", dir)
+			path := filepath.Join(dir, "settings.yaml")
+			switch tc.existing {
+			case "settings.yaml":
+				if err := os.WriteFile(path, []byte("agent-default-model:\n  provider: personal\n  model: saved\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "profiles":
+				if err := os.Mkdir(filepath.Join(dir, "profiles"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			models := []Model{{ID: "responses", SupportedEndpointTypes: []string{"openai-response"}}, {ID: "chat", SupportedEndpointTypes: []string{"openai"}}}
+			for range 2 {
+				if _, err := prepareDeepSeekHarnessWithModels("https://api.everyapi.ai", "test", models); err != nil {
+					t.Fatal(err)
+				}
+			}
+			settings, err := loadYAMLMapping(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selection := yamlMapValue(settings, "agent-default-model")
+			if tc.want == "" {
+				if selection != nil {
+					t.Fatal("overrode an existing Harness profile")
+				}
+				return
+			}
+			if selection == nil {
+				t.Fatal("missing default model")
+			}
+			wantModel := "chat"
+			if tc.want == "personal" {
+				wantModel = "saved"
+			}
+			provider, model := yamlMapValue(selection, "provider"), yamlMapValue(selection, "model")
+			if provider == nil || provider.Value != tc.want || model == nil || model.Value != wantModel {
+				t.Fatalf("want %s/%s", tc.want, wantModel)
+			}
+		})
+	}
+}
+
 func TestDeepSeekHarnessPreparationHonorsDSHHome(t *testing.T) {
 	home := t.TempDir()
 	dshHome := filepath.Join(t.TempDir(), "custom-dsh")

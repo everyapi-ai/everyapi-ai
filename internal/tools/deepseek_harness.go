@@ -35,6 +35,10 @@ func prepareDeepSeekHarnessWithModels(
 	if err := os.Chmod(dshHome, 0o700); err != nil {
 		return nil, fmt.Errorf("protect DeepSeek Harness home: %w", err)
 	}
+	entries, err := os.ReadDir(dshHome)
+	if err != nil {
+		return nil, fmt.Errorf("inspect DeepSeek Harness home: %w", err)
+	}
 	settingsPath := filepath.Join(dshHome, "settings.yaml")
 	settings, err := loadYAMLMapping(settingsPath)
 	if err != nil {
@@ -45,6 +49,13 @@ func prepareDeepSeekHarnessWithModels(
 		return nil, fmt.Errorf("DeepSeek Harness settings %s: %w", settingsPath, err)
 	}
 	setYAMLMapValue(providers, "everyapi", deepSeekHarnessProviderNode(apiBase, compatible))
+	// Harness imports settings.yaml into its active profile and renames the file. Only seed an empty home so later launches keep the user's saved model.
+	if len(entries) == 0 {
+		selection := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		setYAMLMapValue(selection, "provider", scalarYAMLNode("everyapi"))
+		setYAMLMapValue(selection, "model", scalarYAMLNode(compatible[0].ID))
+		setYAMLMapValue(settings, "agent-default-model", selection)
+	}
 
 	credentialsPath := filepath.Join(dshHome, ".credentials.yaml")
 	credentials, err := loadYAMLMapping(credentialsPath)

@@ -217,6 +217,18 @@ func useToolPreflight(toolName string, extraArgs []string, model string, transpa
 // benchmark candidates: an experiment may select six models concurrently, and
 // none of them should race to become the user's normal next-launch default.
 func use(args []string, persistModelSelection bool) error {
+	return useWithRouting(args, persistModelSelection, false)
+}
+
+// DesktopUse launches one catalog entry without prompting for a tool or accepting arbitrary flags.
+func DesktopUse(args []string) error {
+	if len(args) != 1 || tools.Registry[args[0]] == nil {
+		return errors.New(i18n.T("use.usage"))
+	}
+	return useWithRouting(args, true, true)
+}
+
+func useWithRouting(args []string, persistModelSelection, desktop bool) error {
 	if wantsUseHelp(args) {
 		cliout.Println(useUsage)
 		return nil
@@ -229,6 +241,11 @@ func use(args []string, persistModelSelection bool) error {
 	creds, err := useCredentialPreflight(group, pickGroup)
 	if err != nil {
 		return err
+	}
+	// Desktop account launches explicitly request the auto key. OAuth credentials are already bound to their relay key and reject group selection.
+	if desktop && creds.OAuthClientID == "" {
+		group = "auto"
+		args = []string{toolName, "--group", group}
 	}
 	if toolName == "" {
 		toolName, err = interactivePicker()

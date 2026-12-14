@@ -74,10 +74,7 @@ func (p *darwinProvider) Capabilities(ctx context.Context) (Capabilities, error)
 	capabilities.Supports.Apps.PIDs = true
 	capabilities.Supports.Windows.List = true
 	capabilities.Supports.Windows.TargetByIndex = true
-	// The native helper matches AXUIElement windows to the real CGWindowID
-	// CoreGraphics assigns (see
-	// clients/desktop/native/computer-use-macos/src/state.rs); --window-id
-	// (alongside --window-index) exposes that id as a public selector.
+	// The helper matches accessibility windows to CoreGraphics window IDs in clients/desktop/native/computer-use-macos/desktop_darwin.m. The --window-id selector exposes the matching ID.
 	capabilities.Supports.Windows.TargetByID = true
 	capabilities.Supports.Observation.AccessibilityTree = true
 	capabilities.Supports.Observation.ElementFrames = true

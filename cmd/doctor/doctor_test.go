@@ -41,6 +41,14 @@ func TestRunRejectsAnUnsupportedFormat(t *testing.T) {
 	}
 }
 
+func TestSkipToolsRequiresUnscopedMachineReport(t *testing.T) {
+	for _, args := range [][]string{{"--skip-tools"}, {"--format=json", "--skip-tools", "claude"}, {"claude", "--skip-tools", "--format=json"}} {
+		if err := Run(args); err == nil || !strings.Contains(err.Error(), "--skip-tools") {
+			t.Errorf("expected a scope error for %q, got %v", args, err)
+		}
+	}
+}
+
 func TestRunHelpBeforeArgumentValidation(t *testing.T) {
 	for _, help := range []string{"help", "--help", "-h"} {
 		if err := Run([]string{help}); err != nil {

@@ -42,6 +42,7 @@ func Run(args []string) error {
 		fs.SetOutput(io.Discard)
 	}
 	format := fs.String("format", "human", "output format (human or json)")
+	skipTools := fs.Bool("skip-tools", false, "omit CLI tool discovery from the JSON report")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -67,6 +68,10 @@ func Run(args []string) error {
 		if _, err := tools.Lookup(only); err != nil {
 			return err
 		}
+	}
+
+	if *skipTools && (!machine || only != "") {
+		return errors.New("--skip-tools requires --format=json without a tool name")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -171,6 +176,10 @@ func Run(args []string) error {
 		return fmt.Sprintf(i18n.T("doctor.detail.proxy_ok"), addr), "", nil
 	})
 
+	// Connect supplies its own installation check for targets outside the CLI registry.
+	if *skipTools {
+		return report.finish()
+	}
 	report.section(i18n.T("doctor.section.tools"))
 	names := tools.Names()
 	if only != "" {

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/tools"
 	"github.com/everyapi-ai/everyapi-sdk/config"
 )
 
@@ -336,5 +337,40 @@ func TestUseCredentialPreflightNeedsNoToolName(t *testing.T) {
 	if _, err := useCredentialPreflight("", false); err == nil ||
 		!strings.Contains(err.Error(), i18n.T("auth.not_logged_in")) {
 		t.Fatalf("error = %v, want the not-logged-in message", err)
+	}
+}
+
+func TestDesktopUseRouting(t *testing.T) {
+	for _, tc := range []struct {
+		name, credentials string
+		want              []string
+	}{
+		{"account", `{"api_base":"https://api.everyapi.ai","access_token":"t","relay_key":"sk-everyapi-test"}`, []string{"codex", "--group", "auto"}},
+		{"oauth", `{"api_base":"https://api.everyapi.ai","relay_key":"sk-everyapi-test","oauth_client_id":"client"}`, []string{"codex"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			writeTestCredentials(t, tc.credentials)
+			reached := errors.New("terminal reached")
+			previous := relaunchUseInTerminal
+			t.Cleanup(func() { relaunchUseInTerminal = previous })
+			relaunchUseInTerminal = func(args []string) error {
+				if !reflect.DeepEqual(args, tc.want) {
+					t.Errorf("args = %q, want %q", args, tc.want)
+				}
+				return reached
+			}
+			for _, args := range [][]string{nil, {"unknown-tool"}, {"--help"}, {"codex", "--group", "auto"}} {
+				if err := DesktopUse(args); err == nil || errors.Is(err, reached) {
+					t.Fatalf("accepted %q", args)
+				}
+			}
+			for name := range tools.Registry {
+				tc.want[0] = name
+				if err := DesktopUse([]string{name}); !errors.Is(err, reached) {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+		})
 	}
 }

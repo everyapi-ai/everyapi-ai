@@ -64,7 +64,7 @@ func TestRenderUsageGatedByRole(t *testing.T) {
 }
 
 func TestPrivateDesktopCommandRegistryIncludesBenchmarkUploadWithoutPublicFallback(t *testing.T) {
-	for _, name := range []string{"desktop-install-tool", "desktop-benchmark-agent", "desktop-benchmark-catalog", "desktop-benchmark-upload"} {
+	for _, name := range []string{"desktop-use", "desktop-install-tool", "desktop-benchmark-agent", "desktop-benchmark-catalog", "desktop-benchmark-upload"} {
 		if privateDesktopCommand(name) == nil {
 			t.Fatalf("privateDesktopCommand(%q) is nil", name)
 		}

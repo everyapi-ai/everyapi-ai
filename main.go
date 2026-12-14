@@ -58,6 +58,8 @@ import (
 // these privileged adapters.
 func privateDesktopCommand(name string) func([]string) error {
 	switch name {
+	case "desktop-use":
+		return cmd.DesktopUse
 	case "desktop-install-tool":
 		return cmd.InstallTool
 	case "desktop-benchmark-agent":
