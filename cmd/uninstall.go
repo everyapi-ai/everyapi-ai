@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/everyapi-ai/everyapi-ai/v3/cmd/proxy"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
@@ -115,13 +116,13 @@ func buildUninstallPlan(keepConfig, keepData, keepBinary bool) (uninstallPlan, e
 // Kept here (and not as an exported helper in sdk/config) so the "remove this whole tree" decision lives next to the rest of the uninstall plan. Re-deriving the path costs three lines and avoids reaching into the edge package for a private helper.
 func uninstallDataDir() (string, error) {
 	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
-		return filepath.Join(x, "everyapi"), nil
+		return filepath.Join(x, config.AppDirName()), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".local", "share", "everyapi"), nil
+	return filepath.Join(home, ".local", "share", config.AppDirName()), nil
 }
 
 // pathExists is a non-erroring stat: returns true iff the path resolves to an entry we can see. Used in the plan renderer to label each line "(already gone)" when nothing's there. We don't distinguish file vs dir here — RemoveAll handles both, and the "what is it" detail isn't useful to the user.
@@ -232,10 +233,34 @@ func executeUninstallPlan(p uninstallPlan) error {
 		}
 		// install.ps1's upgrade-over-a-running-binary dance parks the previous binary at <exe>.old for the NEXT install to clean up. Uninstall is that "next" too: without this, a full working prior-version executable outlives the uninstall on a dir that's still on the user's PATH. Best-effort — a still-running .old can't be unlinked on Windows, same policy as above.
 		_ = binaryRemover(p.binaryPath + ".old")
+		for _, alias := range betaAliasesFor(p.binaryPath) {
+			if err := binaryRemover(alias); err == nil {
+				cliout.Printf("  %s %s\n", i18n.T("uninstall.removed_marker"), alias)
+			}
+		}
 	}
 
 	cliout.Printf("\n%s\n", i18n.T("uninstall.done"))
 	return nil
+}
+
+// betaAliasesFor lists the `bea` / `beta-everyapi` entries the installers placed next to binaryPath: symlinks that resolve to it (install.sh) and .cmd shims carrying the beta marker (install.ps1). A same-named file that is neither belongs to something else and is not returned, so uninstall never deletes it.
+func betaAliasesFor(binaryPath string) []string {
+	dir := filepath.Dir(binaryPath)
+	var aliases []string
+	for _, name := range []string{"bea", "beta-everyapi"} {
+		link := filepath.Join(dir, name)
+		if target, err := filepath.EvalSymlinks(link); err == nil && target == binaryPath {
+			if info, lerr := os.Lstat(link); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+				aliases = append(aliases, link)
+			}
+		}
+		shim := link + ".cmd"
+		if data, err := os.ReadFile(shim); err == nil && strings.Contains(string(data), config.EnvironmentEnvVar+"=beta") {
+			aliases = append(aliases, shim)
+		}
+	}
+	return aliases
 }
 
 // removeTree is os.RemoveAll with a "missing parent is fine" guard. We use it in two places (configDir, dataDir) so factor it once; the bare-os.RemoveAll call would also treat ENOENT as success but the explicit pre-stat keeps the success path obvious in a code review of an uninstaller, where "delete by path" deserves the extra scrutiny.

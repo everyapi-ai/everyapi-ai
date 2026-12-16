@@ -140,6 +140,8 @@ brews:
     license: MIT
     install: |
       bin.install "everyapi"
+      bin.install_symlink "everyapi" => "bea"
+      bin.install_symlink "everyapi" => "beta-everyapi"
     # Two-pronged smoke test: the `version` subcommand verifies the CLI surface, and an `mcp` initialize handshake verifies the built-in MCP server speaks the protocol. Both run without credentials or network — safe in `brew test`'s sandbox.
     test: |
       assert_match "everyapi", shell_output("#{bin}/everyapi version")

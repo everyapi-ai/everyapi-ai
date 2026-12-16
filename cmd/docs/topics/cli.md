@@ -171,6 +171,8 @@ codex_hook_trust_bypass  true | false
 dangerous_mode           true | false
 ```
 
+`bea` (long form `beta-everyapi`) runs the same CLI against the beta environment at `https://beta-api.everyapi.ai`, e.g. `bea use claude`. It keeps its own login and settings in `~/.config/everyapi-beta`.
+
 Settings live in `~/.config/everyapi/settings.json`, mode `0644` — nothing secret is stored there, and hand-editing is fine.
 
 Language auto-detects from `EVERYAPI_LANG`, `LC_ALL`, `LC_MESSAGES`, then `LANG` when nothing is set explicitly. A one-shot override that is not persisted:

@@ -20,6 +20,7 @@ import (
 
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/tools"
+	"github.com/everyapi-ai/everyapi-sdk/config"
 )
 
 func TestTmuxLaunchArgsPreserveUseArgumentsWithoutShellJoining(t *testing.T) {
@@ -1074,5 +1075,15 @@ func TestTmuxSessionIdleLabelDegradesWhenTmuxCannotAnswer(t *testing.T) {
 	got := tmuxSessionIdleLabel("/nonexistent/tmux", "everyapi-v3-codex-3256d52ef013-0000000000000000000000000000000a")
 	if got != i18n.T("use.tmux_adopt_idle_unknown") {
 		t.Fatalf("idle label = %q, want the unknown marker", got)
+	}
+}
+
+func TestTmuxSessionPrefixSeparatesBeta(t *testing.T) {
+	t.Setenv(config.EnvironmentEnvVar, "")
+	production := tmuxSessionPrefixForIdentity("claude", "1:2")
+	t.Setenv(config.EnvironmentEnvVar, config.EnvironmentBeta)
+	beta := tmuxSessionPrefixForIdentity("claude", "1:2")
+	if production == beta || strings.HasPrefix(beta, production) || strings.HasPrefix(production, beta) {
+		t.Fatalf("beta prefix %q must not match production prefix %q", beta, production)
 	}
 }

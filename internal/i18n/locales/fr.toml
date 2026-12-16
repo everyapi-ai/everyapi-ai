@@ -70,6 +70,7 @@ cancelled_nothing_submitted = "Annulé — rien n'a été soumis."
 rows_of_total = "%d ligne(s) sur %d au total :"
 
 [launcher]
+beta_banner = "Environnement bêta : %s (comptes séparés de la production)"
 usage_header = "everyapi — la CLI EveryAPI\n\nUTILISATION\n  everyapi <commande> [args]"
 global_flags = "\nOPTIONS GLOBALES\n  **--account** <name>   exécuter avec un compte enregistré au lieu du compte actif (voir 'everyapi auth accounts')\n"
 usage_footer = "\nExécutez 'everyapi <commande> help' pour ses sous-commandes et options."

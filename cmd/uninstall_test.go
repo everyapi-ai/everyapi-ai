@@ -169,3 +169,33 @@ func TestUninstall_MissingDirsAreNoOps(t *testing.T) {
 		t.Errorf("dataDir created unexpectedly: %v", err)
 	}
 }
+
+func TestBetaAliasesFor(t *testing.T) {
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	binary := filepath.Join(dir, "everyapi")
+	if err := os.WriteFile(binary, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("everyapi", filepath.Join(dir, "bea")); err != nil {
+		t.Fatal(err)
+	}
+	// Someone else's beta-everyapi: a regular file, must survive.
+	if err := os.WriteFile(filepath.Join(dir, "beta-everyapi"), []byte("other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "beta-everyapi.cmd"), []byte("@echo off\r\nset \"EVERYAPI_ENVIRONMENT=beta\"\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bea.cmd"), []byte("@echo something else\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := betaAliasesFor(binary)
+	want := []string{filepath.Join(dir, "bea"), filepath.Join(dir, "beta-everyapi.cmd")}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("betaAliasesFor = %v, want %v", got, want)
+	}
+}

@@ -67,6 +67,7 @@ cancelled_nothing_submitted = "Cancelled — nothing was submitted."
 rows_of_total = "%d row(s) of %d total:"
 
 [launcher]
+beta_banner = "Beta environment: %s (separate accounts from production)"
 usage_header = "everyapi — the EveryAPI CLI\n\nUSAGE\n  everyapi <command> [args]"
 global_flags = "\nGLOBAL FLAGS\n  **--account** <name>   run as one of the stored accounts instead of the active one (see 'everyapi auth accounts')\n"
 usage_footer = "\nRun 'everyapi <command> help' for a command's subcommands and flags."

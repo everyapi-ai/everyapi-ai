@@ -69,6 +69,7 @@ cancelled_nothing_submitted = "Abgebrochen — nichts wurde gesendet."
 rows_of_total = "%d Zeile(n) von %d insgesamt:"
 
 [launcher]
+beta_banner = "Beta-Umgebung: %s (Konten getrennt von der Produktion)"
 usage_header = "everyapi — die EveryAPI-CLI\n\nVERWENDUNG\n  everyapi <Befehl> [Argumente]"
 global_flags = "\nGLOBALE FLAGS\n  **--account** <name>   mit einem gespeicherten Konto statt dem aktiven ausführen (siehe 'everyapi auth accounts')\n"
 usage_footer = "\nFühre 'everyapi <Befehl> help' aus für Unterbefehle und Flags."

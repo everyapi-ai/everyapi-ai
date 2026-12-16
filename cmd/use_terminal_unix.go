@@ -26,6 +26,7 @@ import (
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliprompt"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/tools"
+	"github.com/everyapi-ai/everyapi-sdk/config"
 )
 
 const (
@@ -63,6 +64,10 @@ func tmuxSessionPrefixForIdentity(toolName, workspaceIdentity string) string {
 	toolComponent = strings.Trim(toolComponent, "-")
 	if toolComponent == "" {
 		toolComponent = "use"
+	}
+	// Beta and production sessions in the same directory talk to different gateways with different accounts, so one must never adopt the other.
+	if config.IsBeta() {
+		toolComponent = "beta-" + toolComponent
 	}
 	workspaceHash := sha256.Sum256([]byte(workspaceIdentity))
 	return fmt.Sprintf("%s%s-%x-", managedTmuxPrefix, toolComponent, workspaceHash[:6])

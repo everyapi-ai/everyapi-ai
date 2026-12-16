@@ -666,3 +666,20 @@ func TestExtractAccountFlag(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyInvocationEnvironment(t *testing.T) {
+	for arg0, wantBeta := range map[string]bool{
+		"bea":                              true,
+		"/home/u/.local/bin/beta-everyapi": true,
+		"BEA.EXE":                          true,
+		"everyapi":                         false,
+		"/usr/local/bin/everyapi":          false,
+		"beautify":                         false,
+	} {
+		t.Setenv(config.EnvironmentEnvVar, "")
+		applyInvocationEnvironment(arg0)
+		if got := config.IsBeta(); got != wantBeta {
+			t.Errorf("applyInvocationEnvironment(%q): IsBeta = %v, want %v", arg0, got, wantBeta)
+		}
+	}
+}

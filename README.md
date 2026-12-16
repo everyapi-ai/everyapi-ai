@@ -566,6 +566,8 @@ Fields:
 
 Gateway region is a CLI preference in `settings.json`: if it is unset, interactive login asks once and saves the choice. `everyapi settings set gateway_region cn` switches official gateway traffic to `https://api-cn.everyapi.ai`; `global` uses `https://api.everyapi.ai`. A custom `--api-base` for self-hosting still wins.
 
+`bea` (long form `beta-everyapi`) is the same CLI pointed at the beta environment, `https://beta-api.everyapi.ai`: `bea auth login`, then `bea use claude`. The installers and the Homebrew formula put both names next to `everyapi`. Beta keeps its own accounts, so `bea` stores its state in `~/.config/everyapi-beta` and never touches the production login, and `gateway_region` does not apply to it. Tools launched by `bea use` stay on beta, including any `everyapi` commands they run, through the `EVERYAPI_ENVIRONMENT=beta` variable it exports.
+
 ## Development
 
 In the CLI source directory (the one containing this README, `go.mod`, and `Makefile`):

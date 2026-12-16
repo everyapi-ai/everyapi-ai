@@ -109,6 +109,18 @@ path_hint() {
   esac
 }
 
+# link_beta_aliases installs `bea` and `beta-everyapi` next to the binary: symlinks to it, which the CLI recognises by name and points at the beta environment. Like path_hint it runs on both exits, so re-running the one-liner on a current install still adds them. A file of the same name that is not one of our links belongs to something else and is left alone.
+link_beta_aliases() {
+  for alias in bea beta-everyapi; do
+    link="$INSTALL_DIR/$alias"
+    if { [ -e "$link" ] || [ -L "$link" ]; } && [ "$(readlink "$link" 2>/dev/null || true)" != "everyapi" ]; then
+      warn "skipping $link: it already exists and is not an EveryAPI alias"
+      continue
+    fi
+    ln -sfn everyapi "$link"
+  done
+}
+
 # ----- Args ------------------------------------------------------------------
 
 # need_value validates that the value-taking flag $1 has a non-empty
@@ -365,6 +377,7 @@ if [ -x "$INSTALL_DIR/everyapi" ]; then
        [ "$EXISTING_SEMVER" = "$TARGET_SEMVER" ] && \
        [ "$FORCE" -ne 1 ]; then
       ok "already at $VERSION — nothing to do (pass --force to reinstall)"
+      link_beta_aliases
       path_hint
       exit 0
     fi
@@ -671,6 +684,7 @@ info "installing to $TARGET"
 cp "$TMP_DIR/everyapi" "$STAGE"
 chmod 755 "$STAGE"
 mv -f "$STAGE" "$TARGET"
+link_beta_aliases
 ok "installed"
 
 # ----- Post-install ----------------------------------------------------------
@@ -686,6 +700,7 @@ echo "  • Sign in:        everyapi auth login"
 echo "  • Point a CLI:    everyapi use claude   # or codex / gemini / grok / qwen-code / kimi-code"
 echo "  • Check balance:  everyapi auth status"
 echo "  • Help:           everyapi help"
+echo "  • Beta:           bea use claude        # same CLI against the beta environment"
 
 } # end main
 

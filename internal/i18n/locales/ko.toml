@@ -65,6 +65,7 @@ cancelled_nothing_submitted = "취소되었습니다 — 제출된 내용이 없
 rows_of_total = "%d 행 / 총 %d 행:"
 
 [launcher]
+beta_banner = "Beta 환경: %s (계정은 운영 환경과 별개)"
 usage_header = "everyapi — EveryAPI CLI\n\n사용법\n  everyapi <명령> [인자]"
 global_flags = "\n전역 플래그\n  **--account** <name>   활성 계정 대신 저장된 계정으로 실행 ('everyapi auth accounts' 참고)\n"
 usage_footer = "\n명령의 하위 명령과 플래그는 'everyapi <명령> help' 로 확인하세요。"

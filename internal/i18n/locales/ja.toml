@@ -65,6 +65,7 @@ cancelled_nothing_submitted = "キャンセルしました — 何も送信さ�
 rows_of_total = "%d 行 / 全 %d 行:"
 
 [launcher]
+beta_banner = "Beta 環境：%s（アカウントは本番環境と別です）"
 usage_header = "everyapi — EveryAPI CLI\n\n使用法\n  everyapi <コマンド> [引数]"
 global_flags = "\nグローバルフラグ\n  **--account** <name>   アクティブなアカウントではなく保存済みのアカウントで実行（'everyapi auth accounts' を参照）\n"
 usage_footer = "\n各コマンドのサブコマンド・フラグは 'everyapi <コマンド> help' で確認できます。"

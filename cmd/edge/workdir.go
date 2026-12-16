@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
+	"github.com/everyapi-ai/everyapi-sdk/config"
 )
 
 // nodeMeta is what we persist alongside each node's workdir. The registration_token is the secret bit — sha256 lives on the backend after first connect, so this file is the only place the raw value exists after `everyapi edge register`. File mode 0600 + parent dir 0700; XDG-style location keeps it out of the cwd.
@@ -23,28 +24,28 @@ type nodeMeta struct {
 	OllamaImage string `json:"ollama_image,omitempty"`
 }
 
-// dataRoot returns ~/.local/share/everyapi/edge (or the XDG override). XDG_DATA_HOME wins if set so a sandboxed test can point at a temp dir without monkeypatching the home dir.
+// dataRoot returns ~/.local/share/everyapi/edge (everyapi-beta in the beta environment, so beta nodes never share state with production ones; or the XDG override). XDG_DATA_HOME wins if set so a sandboxed test can point at a temp dir without monkeypatching the home dir.
 func dataRoot() (string, error) {
 	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
-		return filepath.Join(x, "everyapi", "edge"), nil
+		return filepath.Join(x, config.AppDirName(), "edge"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".local", "share", "everyapi", "edge"), nil
+	return filepath.Join(home, ".local", "share", config.AppDirName(), "edge"), nil
 }
 
 // configRoot returns ~/.config/everyapi/edge (or the XDG override). Used for the `active` pointer file — small ephemeral state that doesn't belong next to the per-node data directories.
 func configRoot() (string, error) {
 	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "everyapi", "edge"), nil
+		return filepath.Join(x, config.AppDirName(), "edge"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".config", "everyapi", "edge"), nil
+	return filepath.Join(home, ".config", config.AppDirName(), "edge"), nil
 }
 
 func nodeDir(id int) (string, error) {

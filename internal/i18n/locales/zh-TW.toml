@@ -55,6 +55,7 @@ cancelled_nothing_submitted = "已取消 — 未提交任何內容。"
 rows_of_total = "共 %d 行，總計 %d 行："
 
 [launcher]
+beta_banner = "Beta 環境：%s（帳戶與正式環境獨立）"
 usage_header = "everyapi — EveryAPI 命令列\n\n用法\n  everyapi <命令> [參數]"
 global_flags = "\n全域參數\n  **--account** <name>   以已儲存的某個帳號執行本次命令，而非目前帳號（見 'everyapi auth accounts'）\n"
 usage_footer = "\n執行 'everyapi <命令> help' 查看子命令與參數。"

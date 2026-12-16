@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -535,6 +536,10 @@ func renderUsage() string {
 	creds, err := config.Load()
 	isAdmin := err == nil && creds != nil && creds.IsAdmin()
 	var b strings.Builder
+	if config.IsBeta() {
+		b.WriteString(fmt.Sprintf(i18n.T("launcher.beta_banner"), config.BetaAPIBase))
+		b.WriteString("\n\n")
+	}
 	b.WriteString(i18n.T("launcher.usage_header"))
 	b.WriteString("\n")
 	b.WriteString(usageCommandList(isAdmin))
@@ -1070,7 +1075,21 @@ func applyAccountSelection(name string) error {
 	return os.Setenv(accountEnvVar, name)
 }
 
+// betaCommandNames are the names the installers give the beta aliases of this binary (symlinks on Unix and Homebrew, .cmd shims on Windows that set the environment variable themselves).
+var betaCommandNames = map[string]bool{"bea": true, "beta-everyapi": true}
+
+// applyInvocationEnvironment switches the process to the beta environment when it was started as `bea` or `beta-everyapi`. It exports the choice rather than keeping it in a package variable so that every process this one starts (tmux re-entry, the detached proxy, hooks and MCP servers inside a launched tool) stays on beta too; see config.EnvironmentEnvVar.
+func applyInvocationEnvironment(arg0 string) {
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(arg0)), ".exe")
+	if betaCommandNames[name] {
+		_ = os.Setenv(config.EnvironmentEnvVar, config.EnvironmentBeta)
+	}
+}
+
 func main() {
+	// First, before anything reads the config directory: the environment decides which directory that is.
+	applyInvocationEnvironment(os.Args[0])
+
 	// Resolve the user's language preference once at startup and publish it two ways: i18n.SetLanguage for CLI-originated strings, EVERYAPI_LANG env for the SDK to attach as Accept-Language on every API call (so backend errors come back translated). Resolution chain (first-wins):
 	//   1. settings.json's `language` field
 	//   2. EVERYAPI_LANG / LC_ALL / LC_MESSAGES / LANG env

@@ -174,6 +174,19 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
   Write-Host '  everyapi works in this window now; open a new terminal for other apps to pick it up.'
 }
 
+# Install-BetaAliases writes bea.cmd and beta-everyapi.cmd next to everyapi.exe. They are shims rather than links: a symlink needs Developer Mode or elevation, and a hard link would keep pointing at the old binary once an upgrade moves a running everyapi.exe aside. The shim sets EVERYAPI_ENVIRONMENT itself, which is what the CLI reads to target the beta environment. A file of the same name we did not write is left alone.
+function Install-BetaAliases($installDir) {
+  $body = "@echo off`r`nsetlocal`r`nset `"EVERYAPI_ENVIRONMENT=beta`"`r`n`"%~dp0everyapi.exe`" %*`r`nexit /b %ERRORLEVEL%`r`n"
+  foreach ($alias in 'bea', 'beta-everyapi') {
+    $shim = Join-Path $installDir "$alias.cmd"
+    if ((Test-Path -LiteralPath $shim) -and -not (Select-String -LiteralPath $shim -SimpleMatch 'EVERYAPI_ENVIRONMENT=beta' -Quiet)) {
+      Write-Warn "skipping ${shim}: it already exists and is not an EveryAPI alias"
+      continue
+    }
+    [System.IO.File]::WriteAllText($shim, $body, [System.Text.Encoding]::ASCII)
+  }
+}
+
 function Invoke-Install {
   # ----- Platform detection --------------------------------------------------
   #
@@ -235,6 +248,7 @@ function Invoke-Install {
         # would never get fixed by re-running the one-liner if we returned here,
         # and this script's contract (see .DESCRIPTION) is that everyapi ends up
         # on your PATH. Set-UserPath is a no-op when it already is.
+        Install-BetaAliases $installDir
         Set-UserPath $installDir
         return
       }
@@ -402,6 +416,7 @@ function Invoke-Install {
         Die "could not write $target -- close any running 'everyapi' process and retry. ($($_.Exception.Message))"
       }
     }
+    Install-BetaAliases $installDir
     Write-Ok 'installed'
   } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -421,6 +436,7 @@ function Invoke-Install {
   Write-Host '  - Point a CLI:    everyapi use claude   # or codex / gemini / grok / qwen-code / kimi-code'
   Write-Host '  - Check balance:  everyapi auth status'
   Write-Host '  - Help:           everyapi help'
+  Write-Host '  - Beta:           bea use claude        # same CLI against the beta environment'
 }
 
 # One command, everywhere (parity with install.sh). EVERYAPI_DOWNLOAD_BASE
