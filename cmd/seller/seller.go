@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/autherr"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliprompt"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
@@ -535,9 +536,8 @@ func classifySellerErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	// A stale token surfaces as a 401 OR, the legacy way, an HTTP-200 envelope rejection (EnvelopeError) — e.g. GetSelf in the no-quota branch. Both mean "re-login", same as `everyapi auth status` / doctor; without the EnvelopeError arm a withdraw on an expired token would leak the raw backend envelope instead.
-	var envErr *api.EnvelopeError
-	if api.IsUnauthorized(err) || errors.As(err, &envErr) {
+	// A stale token surfaces as a 401 OR, from an old gateway, the HTTP-200 invalid-access-token envelope — e.g. GetSelf in the no-quota branch. Both mean "re-login", same as `everyapi auth status` / doctor. Other envelope failures (eligibility, caps, a database error) pass through verbatim rather than being misreported as an expired session.
+	if autherr.IsCredentialRejected(err) {
 		return errors.New(i18n.T("auth.session_expired"))
 	}
 	return err

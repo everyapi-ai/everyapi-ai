@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/autherr"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
 	"github.com/everyapi-ai/everyapi-sdk/api"
 	"github.com/everyapi-ai/everyapi-sdk/config"
@@ -55,36 +56,10 @@ func statusMachineRequested(args []string) bool {
 // request that merely failed. The desktop redirects to login for
 // invalid_credentials, so transport and server failures must stay unavailable.
 func accountMachineError(err error) error {
-	if api.IsUnauthorized(err) || isLegacyAccountUnauthorized(err) {
+	if autherr.IsCredentialRejected(err) {
 		return machineStatusError("invalid_credentials", err)
 	}
 	return machineStatusError("unavailable", err)
-}
-
-// isLegacyAccountUnauthorized is intentionally narrower than
-// api.IsUnauthorized: only the account self/referral commands need to support
-// old gateways that omitted code:"unauthorized" from their HTTP-200 envelope.
-// Keep the SDK predicate exact so unrelated callers never make control-flow
-// decisions from localized business-error text.
-func isLegacyAccountUnauthorized(err error) bool {
-	var envelopeError *api.EnvelopeError
-	if !errors.As(err, &envelopeError) {
-		return false
-	}
-	message := strings.ToLower(envelopeError.Message)
-	message = strings.NewReplacer("_", " ", ".", " ", "-", " ").Replace(message)
-	if !strings.Contains(message, "access token") {
-		return false
-	}
-	for _, invalid := range []string{
-		"invalid", "not valid", "invalide", "inválido", "no válido", "ungültig",
-		"无效", "無效", "無効", "유효하지",
-	} {
-		if strings.Contains(message, invalid) {
-			return true
-		}
-	}
-	return false
 }
 
 func credentialLoadMachineError(err error) error {

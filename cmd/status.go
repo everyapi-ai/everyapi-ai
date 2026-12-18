@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/autherr"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/style"
@@ -81,9 +82,8 @@ func Status(args []string) error {
 	}
 	self, err := client.GetSelf(ctx)
 	if err != nil {
-		// GetStatus (public) just succeeded, so the backend is reachable — a rejection of the authenticated self call means the session is bad. That arrives either as a 401 or, for an invalid token, as the backend's HTTP-200 envelope rejection (EnvelopeError); both map to the friendly "session expired, re-login" message.
-		var envErr *api.EnvelopeError
-		if api.IsUnauthorized(err) || errors.As(err, &envErr) {
+		// GetStatus (public) just succeeded, so the backend is reachable. A rejected credential arrives either as a 401 or, from an old gateway, as the HTTP-200 invalid-access-token envelope; both map to the friendly "session expired, re-login" message. Any other envelope failure (a database error, for one) is not a credential problem and surfaces as-is.
+		if autherr.IsCredentialRejected(err) {
 			return errors.New(i18n.T("auth.session_expired"))
 		}
 		return fmt.Errorf("fetch user: %w", err)

@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
+	"github.com/everyapi-ai/everyapi-sdk/config"
 )
 
 // captureOut redirects cliout for the duration of fn.
@@ -238,3 +242,46 @@ func TestMachineParseErrorsStayOffTheStream(t *testing.T) {
 }
 
 var _ io.Writer = (*bytes.Buffer)(nil)
+
+// TestSessionCheckHintsReloginOnlyForRejectedCredentials pins that the session row offers "log in again" only when the gateway rejected the credential, not for an unrelated envelope failure such as a database error.
+func TestSessionCheckHintsReloginOnlyForRejectedCredentials(t *testing.T) {
+	cases := []struct {
+		name     string
+		message  string
+		wantHint string
+	}{
+		{name: "legacy invalid token", message: "Unauthorized, invalid access token", wantHint: i18n.T("doctor.hint.relogin")},
+		{name: "database error", message: "database error", wantHint: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/user/self" {
+					_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": tc.message})
+					return
+				}
+				http.NotFound(w, r)
+			}))
+			defer srv.Close()
+			if err := config.Save(&config.Credentials{APIBase: srv.URL, AccessToken: "eadt_doctor", UserID: 7}); err != nil {
+				t.Fatal(err)
+			}
+			out := captureOut(t, func() { _ = Run([]string{"--format=json", "--skip-tools"}) })
+			var document MachineReport
+			if err := json.Unmarshal([]byte(out), &document); err != nil {
+				t.Fatalf("machine output is not JSON: %v (%q)", err, out)
+			}
+			for _, check := range document.Checks {
+				if check.Name != i18n.T("doctor.check.session") {
+					continue
+				}
+				if check.Status != statusFail || check.Hint != tc.wantHint {
+					t.Fatalf("session check = %+v, want fail with hint %q", check, tc.wantHint)
+				}
+				return
+			}
+			t.Fatalf("no session check in %+v", document.Checks)
+		})
+	}
+}

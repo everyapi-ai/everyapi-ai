@@ -191,6 +191,8 @@ func executeUninstallPlan(p uninstallPlan) error {
 	}
 
 	if !p.keepConfig {
+		// Read every stored credential before the wipe so the per-device tokens among them can be revoked server-side once the local copy is gone, the same order logout uses. Without this an uninstalled machine's eadt_ tokens would stay valid for their full TTL. --keep-config leaves the credentials usable on disk, so nothing is revoked in that case.
+		signedOut := storedCredentials()
 		existed := pathExists(p.configDir)
 		if err := removeTree(p.configDir); err != nil {
 			return fmt.Errorf("remove %s: %w", p.configDir, err)
@@ -198,6 +200,7 @@ func executeUninstallPlan(p uninstallPlan) error {
 		if existed {
 			cliout.Printf("  %s %s\n", i18n.T("uninstall.removed_marker"), p.configDir)
 		}
+		revokeDeviceTokens(signedOut...)
 	}
 
 	if !p.keepData {

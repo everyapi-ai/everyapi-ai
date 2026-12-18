@@ -263,15 +263,21 @@ func runAccountsRemove(args []string) error {
 	return nil
 }
 
-// signOutAccount deletes one account's credential and scrubs the per-tool homes. It returns the number of accounts still stored afterwards, so the caller can tell the user what is left.
+// signOutAccount deletes one account's credential, scrubs the per-tool homes and, when the credential was a per-device token, revokes it server-side (best effort, bounded by deviceTokenRevokeTimeout, errors ignored). It returns the number of accounts still stored afterwards, so the caller can tell the user what is left.
 //
 // Signing out of the ACTIVE account deliberately leaves the machine signed out rather than promoting a remaining account into its place. An earlier revision promoted, on the reasoning that a machine holding live sessions should not report "not logged in" — but the next `everyapi use` after such a logout would silently relay, and bill, through an account the user did not choose. Whatever it costs in convenience, "not logged in" is the only honest answer to a logout, and a promotion is one `auth accounts switch` away. Reporting the truth also keeps EveryAPI Connect's sign-out honest: it shells out to this command and then tells its user they are signed out.
 //
 // Caller holds the credential lock, and the caller prints — logout and `accounts remove` word the sign-out line differently, and both print it before the "what is left" notice so the sequence reads in the order it happened.
 func signOutAccount(name string) (int, error) {
+	// Read before the delete: the file is the only place the token lives. An unreadable credential is still deleted; there is just nothing to revoke.
+	signedOut, loadErr := config.LoadAccount(name)
+	if loadErr != nil {
+		signedOut = nil
+	}
 	if err := config.DeleteAccount(name); err != nil {
 		return 0, err
 	}
+	revokeDeviceTokens(signedOut)
 	// The per-tool credential homes carry whichever account last ran `everyapi use`, and nothing on disk records which one that was. Scrub on every sign-out: regenerating them costs one launch, while leaving a billable relay key behind is exactly the failure logout exists to prevent.
 	scrubToolCredentials()
 	infos, err := config.ListAccounts()

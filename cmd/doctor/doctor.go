@@ -17,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/everyapi-ai/everyapi-ai/v3/cmd/proxy"
+	"github.com/everyapi-ai/everyapi-ai/v3/internal/autherr"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/style"
@@ -102,9 +103,8 @@ func Run(args []string) error {
 	report.run(i18n.T("doctor.check.session"), func() (string, string, error) {
 		self, err := client.GetSelf(ctx)
 		if err != nil {
-			// A dead token surfaces as a 401 OR, the legacy way, an HTTP-200 envelope rejection (EnvelopeError) — both mean "re-login", not a generic failure.
-			var envErr *api.EnvelopeError
-			if api.IsUnauthorized(err) || errors.As(err, &envErr) {
+			// A dead token surfaces as a 401 OR, from an old gateway, the HTTP-200 invalid-access-token envelope — both mean "re-login". Other envelope failures are not credential problems and get no re-login hint.
+			if autherr.IsCredentialRejected(err) {
 				return "", i18n.T("doctor.hint.relogin"), err
 			}
 			return "", "", err

@@ -21,6 +21,7 @@ import (
 type fakeCodeRedeemer struct {
 	results []redeemResult
 	codes   []string
+	clients []api.DeviceClient
 }
 
 type redeemResult struct {
@@ -28,8 +29,9 @@ type redeemResult struct {
 	err error
 }
 
-func (f *fakeCodeRedeemer) RedeemCLIAuthCode(_ context.Context, code string) (*api.DeviceAuthPollResult, error) {
+func (f *fakeCodeRedeemer) RedeemCLIAuthCodeForClient(_ context.Context, code string, client api.DeviceClient) (*api.DeviceAuthPollResult, error) {
 	f.codes = append(f.codes, code)
+	f.clients = append(f.clients, client)
 	r := f.results[0]
 	f.results = f.results[1:]
 	return r.res, r.err
@@ -107,6 +109,41 @@ func TestLoginWithAuthCode_PersistsCredentials(t *testing.T) {
 	}
 	if creds.AccessToken != "management-access" || creds.UserID != 7 || creds.Username != "alice" || creds.RelayKey != "sk-everyapi-relay" {
 		t.Fatalf("credentials not persisted: %+v", creds)
+	}
+}
+
+// withCLIHostname pins the host name the CLI reports as its device name.
+func withCLIHostname(t *testing.T, name string) {
+	t.Helper()
+	previous := cliHostname
+	cliHostname = func() (string, error) { return name, nil }
+	t.Cleanup(func() { cliHostname = previous })
+}
+
+// TestLoginWithAuthCode_RedeemsAsCLIClient pins that the code login opts into a per-device token: it redeems as the cli client with this machine's host name, and stores the eadt_ credential it gets back exactly like any other.
+func TestLoginWithAuthCode_RedeemsAsCLIClient(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	withLoginCodeInteractive(t, false)
+	withCLIHostname(t, " devbox ")
+	captureLoginOutput(t)
+	const deviceToken = "eadt_cli-login-device-token"
+	srv := selfServer(t, deviceToken)
+	client := &fakeCodeRedeemer{results: []redeemResult{{res: &api.DeviceAuthPollResult{
+		State: api.PollAuthorized, AccessToken: deviceToken, UserID: 7, Username: "alice",
+	}}}}
+
+	if err := loginWithAuthCode(context.Background(), srv.URL, "", client, codeReader("WDJB-MJHT-KQ7R-2NXP")); err != nil {
+		t.Fatalf("loginWithAuthCode: %v", err)
+	}
+	if len(client.clients) != 1 || client.clients[0] != (api.DeviceClient{Name: "cli", DeviceName: "devbox"}) {
+		t.Fatalf("redeem clients = %+v", client.clients)
+	}
+	creds, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.AccessToken != deviceToken || creds.UserID != 7 {
+		t.Fatalf("device token not persisted: %+v", creds)
 	}
 }
 

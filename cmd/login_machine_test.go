@@ -17,8 +17,13 @@ import (
 )
 
 type fakeMachineLoginClient struct {
-	start        *api.DeviceAuthStartResp
-	startErr     error
+	start    *api.DeviceAuthStartResp
+	startErr error
+	// clientStartErr, when set, is what DeviceAuthStartForClient returns instead of start/startErr — e.g. a gateway that refuses the cli client.
+	clientStartErr error
+	calls          []string
+	clients        []api.DeviceClient
+
 	poll         *api.DeviceAuthPollResult
 	pollErr      error
 	oauthStart   *api.DeviceAuthStartResp
@@ -27,11 +32,22 @@ type fakeMachineLoginClient struct {
 	oauthPollErr error
 }
 
+func (f *fakeMachineLoginClient) DeviceAuthStartForClient(_ context.Context, client api.DeviceClient) (*api.DeviceAuthStartResp, error) {
+	f.calls = append(f.calls, "client")
+	f.clients = append(f.clients, client)
+	if f.clientStartErr != nil {
+		return nil, f.clientStartErr
+	}
+	return f.start, f.startErr
+}
+
 func (f *fakeMachineLoginClient) DeviceAuthStart(context.Context) (*api.DeviceAuthStartResp, error) {
+	f.calls = append(f.calls, "legacy")
 	return f.start, f.startErr
 }
 
 func (f *fakeMachineLoginClient) OAuth2DeviceStart(context.Context, string) (*api.DeviceAuthStartResp, error) {
+	f.calls = append(f.calls, "oauth2")
 	return f.oauthStart, f.oauthErr
 }
 
@@ -256,5 +272,85 @@ func TestLoginMachineModeRejectsHumanAndUnknownFlagsWithoutOutput(t *testing.T) 
 				t.Fatalf("Login(%v) wrote stdout: %q", args, out.String())
 			}
 		})
+	}
+}
+
+// TestStartDeviceFlowOrder pins the start fallbacks: the cli-client start first; a gateway that refuses the client gets the legacy body-less start; a gateway without the device-auth endpoint (404 on either start) falls through to the OAuth2 device grant.
+func TestStartDeviceFlowOrder(t *testing.T) {
+	withCLIHostname(t, "devbox")
+	start := &api.DeviceAuthStartResp{DeviceCode: "dev", UserCode: "CODE", VerificationURI: "https://app.everyapi.ai/cli/auth"}
+	oauthStart := &api.DeviceAuthStartResp{DeviceCode: "oauth-dev", UserCode: "OAUTH", VerificationURI: "https://app.everyapi.ai/cli/auth"}
+	notFound := &api.APIError{StatusCode: http.StatusNotFound}
+	cases := []struct {
+		name       string
+		client     *fakeMachineLoginClient
+		wantCalls  string
+		wantStart  *api.DeviceAuthStartResp
+		wantOAuth2 bool
+		wantErr    bool
+	}{
+		{name: "cli client accepted", client: &fakeMachineLoginClient{start: start}, wantCalls: "client", wantStart: start},
+		{name: "cli client refused falls back to legacy", client: &fakeMachineLoginClient{start: start, clientStartErr: &api.ErrDeviceAuthStartRejected{Message: "Invalid scope"}}, wantCalls: "client,legacy", wantStart: start},
+		{name: "missing endpoint falls back to oauth2", client: &fakeMachineLoginClient{startErr: notFound, oauthStart: oauthStart}, wantCalls: "client,oauth2", wantStart: oauthStart, wantOAuth2: true},
+		{name: "refused then missing legacy falls back to oauth2", client: &fakeMachineLoginClient{clientStartErr: &api.ErrDeviceAuthStartRejected{}, startErr: notFound, oauthStart: oauthStart}, wantCalls: "client,legacy,oauth2", wantStart: oauthStart, wantOAuth2: true},
+		{name: "server error is not retried", client: &fakeMachineLoginClient{clientStartErr: &api.APIError{StatusCode: http.StatusBadGateway}}, wantCalls: "client", wantErr: true},
+		{name: "non-scope envelope failure is not retried as legacy", client: &fakeMachineLoginClient{start: start, clientStartErr: errors.New("device-auth-start: Internal store error")}, wantCalls: "client", wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, oauth2, err := startDeviceFlow(context.Background(), tc.client)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.wantStart || oauth2 != tc.wantOAuth2 {
+				t.Fatalf("start = %+v oauth2 = %v", got, oauth2)
+			}
+			if strings.Join(tc.client.calls, ",") != tc.wantCalls {
+				t.Fatalf("calls = %v, want %s", tc.client.calls, tc.wantCalls)
+			}
+			if tc.client.clients[0] != (api.DeviceClient{Name: "cli", DeviceName: "devbox"}) {
+				t.Fatalf("device client = %+v", tc.client.clients[0])
+			}
+		})
+	}
+}
+
+// TestLoginMachineFallsBackToLegacyStartWhenClientRefused pins the desktop machine login against a gateway that knows client-scoped tokens but not the cli client: it retries the legacy start and completes normally.
+func TestLoginMachineFallsBackToLegacyStartWhenClientRefused(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const accessToken = "management-access-secret"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/user/self":
+			_, _ = io.WriteString(w, `{"success":true,"data":{"id":7,"username":"alice","role":1}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := &fakeMachineLoginClient{
+		clientStartErr: &api.ErrDeviceAuthStartRejected{Message: "Invalid scope"},
+		start: &api.DeviceAuthStartResp{
+			DeviceCode:      "device-secret",
+			UserCode:        "ABCD-EFGH",
+			VerificationURI: server.URL + "/verify",
+			Interval:        1,
+		},
+		poll: &api.DeviceAuthPollResult{State: api.PollAuthorized, AccessToken: accessToken, UserID: 7, Username: "alice"},
+	}
+	var out bytes.Buffer
+	if err := runLoginMachine(context.Background(), server.URL, client, &out); err != nil {
+		t.Fatalf("runLoginMachine: %v", err)
+	}
+	if strings.Join(client.calls, ",") != "client,legacy" {
+		t.Fatalf("calls = %v", client.calls)
+	}
+	events := decodeLoginMachineEvents(t, out.Bytes())
+	if len(events) != 2 || events[1].Type != "authorized" {
+		t.Fatalf("events = %#v", events)
+	}
+	creds, err := config.Load()
+	if err != nil || creds.AccessToken != accessToken {
+		t.Fatalf("credentials = %+v, %v", creds, err)
 	}
 }

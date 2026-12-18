@@ -349,7 +349,7 @@ func TestCommitLoginCredentialsRefreshesInPlace(t *testing.T) {
 	}
 }
 
-// TestCommitLoginCredentialsRefreshesAParkedAccount covers the ordinary fix for a parked session that expired: signing in again must land back in that slot. A second entry there would leave the superseded — and still usable, since a new login revokes nothing — token on disk under the name the user recognizes, while the live session hid behind `work-2`.
+// TestCommitLoginCredentialsRefreshesAParkedAccount covers the ordinary fix for a parked session that expired: signing in again must land back in that slot. A second entry there would leave the superseded — and, for a legacy AccessToken, still usable, since a new login revokes only device tokens — token on disk under the name the user recognizes, while the live session hid behind `work-2`.
 func TestCommitLoginCredentialsRefreshesAParkedAccount(t *testing.T) {
 	newAccountsTest(t)
 	seedActive(t, "alice", testCreds("alice", 1))

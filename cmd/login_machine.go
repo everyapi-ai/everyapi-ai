@@ -40,6 +40,7 @@ func machineLoginError(code string, err error) error {
 }
 
 type loginMachineClient interface {
+	DeviceAuthStartForClient(context.Context, api.DeviceClient) (*api.DeviceAuthStartResp, error)
 	DeviceAuthStart(context.Context) (*api.DeviceAuthStartResp, error)
 	OAuth2DeviceStart(context.Context, string) (*api.DeviceAuthStartResp, error)
 	PollUntilDone(context.Context, string, int) (*api.DeviceAuthPollResult, error)

@@ -241,14 +241,21 @@ func ensureGatewayRegionPreference(isInteractive func() bool, pick gatewayRegion
 // oauth2CLIClientID is the CLI's first-party OAuth2 client id (seeded in the backend). Used only on the fallback path.
 const oauth2CLIClientID = "everyapi-cli"
 
-// startDeviceFlow begins device authorization, preferring the legacy /api/cli/device-auth-* flow — which yields a management session the CLI's status/token commands rely on — and falling back to the OAuth2 device grant only when the legacy endpoint is absent (404). The bool reports whether the OAuth2 flow was used.
+// startDeviceFlow begins device authorization, preferring the /api/cli/device-auth-* flow — which yields a management session the CLI's status/token commands rely on — and falling back to the OAuth2 device grant only when that endpoint is absent (404). The bool reports whether the OAuth2 flow was used.
+//
+// The flow is first started as the "cli" client, which asks the gateway for a revocable per-device token instead of the account's shared AccessToken. A gateway that knows client-scoped device tokens but not the cli client refuses that start, and the legacy body-less start is retried so login keeps working against it; a gateway that predates clients entirely ignores the fields and hands back the AccessToken as before.
 type deviceFlowStarter interface {
+	DeviceAuthStartForClient(context.Context, api.DeviceClient) (*api.DeviceAuthStartResp, error)
 	DeviceAuthStart(context.Context) (*api.DeviceAuthStartResp, error)
 	OAuth2DeviceStart(context.Context, string) (*api.DeviceAuthStartResp, error)
 }
 
 func startDeviceFlow(ctx context.Context, client deviceFlowStarter) (*api.DeviceAuthStartResp, bool, error) {
-	start, err := client.DeviceAuthStart(ctx)
+	start, err := client.DeviceAuthStartForClient(ctx, cliDeviceClient())
+	var rejected *api.ErrDeviceAuthStartRejected
+	if errors.As(err, &rejected) {
+		start, err = client.DeviceAuthStart(ctx)
+	}
 	if err == nil {
 		return start, false, nil
 	}
@@ -374,6 +381,8 @@ type loginAccountResult struct {
 // Signing into a DIFFERENT account keeps the previous one: it is parked under its own name in accounts/ and the new credential becomes active. Signing into the SAME account again is an ordinary refresh and overwrites in place — re-login after an expiry must not mint a second copy of one account, and that holds whether the account being re-authenticated is the active one or a parked one (see parkedAccountFor).
 //
 // When the process was pinned with `--account <name>`, the login refreshes THAT slot and leaves the active account alone, which is how a parked account whose session expired gets renewed without switching the machine over to it and back.
+//
+// Whenever a refresh overwrites a stored credential that held a per-device token, that superseded token is revoked server-side (best effort) once the new credential is saved, so re-logging in does not leave a live, forgotten device token behind for every previous login.
 func commitLoginCredentials(creds *config.Credentials, alias string) (loginAccountResult, error) {
 	alias = strings.TrimSpace(alias)
 	if alias != "" && !config.ValidAccountName(alias) {
@@ -384,12 +393,17 @@ func commitLoginCredentials(creds *config.Credentials, alias string) (loginAccou
 			return loginAccountResult{}, errors.New(i18n.T("login.alias_with_account"))
 		}
 		// `--account <name> auth login` means "renew that slot", so the credential that comes back has to belong to that slot. Authenticating as somebody else would replace the stored credential while the name kept saying otherwise — the pinned account's session gone, with the listing still showing its name. A credential that cannot be read is not a contradiction, so that case refreshes as before; the plain `auth login` below is the path that adds a different account under a name of its own.
-		if stored, storedErr := config.LoadAccount(pinned); storedErr == nil && !sameLoginAccount(stored, creds) {
+		stored, storedErr := config.LoadAccount(pinned)
+		if storedErr != nil {
+			stored = nil
+		}
+		if stored != nil && !sameLoginAccount(stored, creds) {
 			return loginAccountResult{}, fmt.Errorf(i18n.T("login.account_mismatch"), pinned)
 		}
 		if err := config.Save(creds); err != nil {
 			return loginAccountResult{}, fmt.Errorf("save credentials: %w", err)
 		}
+		revokeDeviceTokens(supersededDeviceToken(stored, creds))
 		return loginAccountResult{Name: pinned}, nil
 	}
 
@@ -435,7 +449,14 @@ func commitLoginCredentials(creds *config.Credentials, alias string) (loginAccou
 	}
 
 	// Dropped before anything else moves. DeleteAccount resolves a name through whichever account is active RIGHT NOW, so this is the only point at which it is guaranteed to reach accounts/<name>.json instead of the credentials.json that is about to carry the same name. What it removes is one login older than the credential being written a few lines down.
+	var superseded *config.Credentials
+	if refreshesActive {
+		superseded = supersededDeviceToken(activeCreds, creds)
+	}
 	if staleParked != "" {
+		if stale, staleErr := config.LoadAccount(staleParked); staleErr == nil {
+			superseded = supersededDeviceToken(stale, creds)
+		}
 		if err := config.DeleteAccount(staleParked); err != nil {
 			return loginAccountResult{}, err
 		}
@@ -453,12 +474,13 @@ func commitLoginCredentials(creds *config.Credentials, alias string) (loginAccou
 	if err := config.SetActiveAccountName(name); err != nil {
 		return loginAccountResult{}, err
 	}
+	revokeDeviceTokens(superseded)
 	return loginAccountResult{Name: name, Parked: parked}, nil
 }
 
 // parkedAccountFor returns the name of the stored, non-active account whose credential identifies the same account as creds, or "" when none does.
 //
-// Re-authenticating a PARKED account is the ordinary fix for a parked session that expired, and without this it lands as a brand-new account: `work` keeps the superseded token while the live session shows up as `work-2`. That is a second row for one account in `auth accounts list`, and — because a new login does not revoke the old token — a still-usable credential left on disk under the name the user recognizes.
+// Re-authenticating a PARKED account is the ordinary fix for a parked session that expired, and without this it lands as a brand-new account: `work` keeps the superseded token while the live session shows up as `work-2`. That is a second row for one account in `auth accounts list`, and — because a new login cannot revoke a legacy AccessToken, and revokes a superseded device token only when it knows which slot it replaced — a still-usable credential left on disk under the name the user recognizes.
 //
 // Best effort: a listing or a credential this cannot read simply means no match, and the login proceeds as a new account rather than failing.
 func parkedAccountFor(creds *config.Credentials) string {

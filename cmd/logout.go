@@ -30,7 +30,9 @@ var vendorCredentialScrubs = []struct {
 	{name: "DeepSeek Harness", scrub: tools.ScrubDeepSeekHarnessCredential},
 }
 
-// Logout removes the on-disk credentials. Idempotent — calling it twice doesn't error (config.Delete handles missing file as success). We deliberately do NOT call the backend to invalidate the token: (a) the user wants offline logout to work, (b) the token is the same user-scoped access_token used by /api/user/self, killing it remotely would log them out of the dashboard too.
+// Logout removes the on-disk credentials. Idempotent — calling it twice doesn't error (config.Delete handles missing file as success). The local removal always happens first and never depends on the network, so an offline logout still works.
+//
+// A credential that is a per-device token (eadt_, issued to this machine's CLI login) is then also revoked server-side, best effort: one bounded request per token (deviceTokenRevokeTimeout), every error ignored. Revoking it affects only this machine — the dashboard session and other devices keep working. A legacy credential (the account's shared AccessToken, from a login against an older gateway) and an OAuth relay key are never sent anywhere: the AccessToken is shared by every CLI on the account and by /api/user/self, so killing it remotely would sign out far more than this machine.
 //
 // With more than one account stored, a bare logout signs out of the one currently in effect and promotes a remaining account into its place, so the machine does not end up "logged out" while still holding live sessions the user never asked to drop. `everyapi --account <name> auth logout` signs out that one specifically; `--all` drops every account at once.
 func Logout(args []string) error {
@@ -87,6 +89,8 @@ func logoutAllAccounts() error {
 	if err := config.SelectAccount(""); err != nil {
 		return err
 	}
+	// Collect every readable credential before anything is removed, so the per-device tokens among them can be revoked afterwards. The listing only feeds the revoke; the removals below stay unconditional.
+	signedOut := storedCredentials()
 	// Both removals are unconditional rather than driven by a listing: an account whose file no longer parses, or a duplicate left by a switch that died mid-way, is invisible to the listing and is still a live, billable credential. Skipping it here is exactly what would let it outlive a sign-out of everything.
 	if err := config.Delete(); err != nil {
 		return err
@@ -94,9 +98,29 @@ func logoutAllAccounts() error {
 	if err := config.RemoveAllAccounts(); err != nil {
 		return err
 	}
+	revokeDeviceTokens(signedOut...)
 	scrubToolCredentials()
 	cliout.Println(i18n.T("logout.done_all"))
 	return nil
+}
+
+// storedCredentials returns every account credential that can still be read: the active one and each parked one. Unreadable entries are skipped, since there is nothing in them to revoke.
+func storedCredentials() []*config.Credentials {
+	// Load every account by its own name rather than through config.Load: Load follows a --account / EVERYAPI_ACCOUNT selection, so with a pinned account it returns that parked credential twice over and never reads the real active credentials.json, whose device token would then outlive the wipe. LoadAccount of the active name reads credentials.json directly.
+	infos, err := config.ListAccounts()
+	if err != nil {
+		if active, loadErr := config.Load(); loadErr == nil {
+			return []*config.Credentials{active}
+		}
+		return nil
+	}
+	var out []*config.Credentials
+	for _, info := range infos {
+		if creds, loadErr := config.LoadAccount(info.Name); loadErr == nil {
+			out = append(out, creds)
+		}
+	}
+	return out
 }
 
 // scrubToolCredentials removes the per-tool config homes seeded by `everyapi use` so a working relay key never outlives logout. Best effort: credentials.json is already gone by here, so a removal error only warrants a warning (e.g. a file held open on Windows), not a failed logout.

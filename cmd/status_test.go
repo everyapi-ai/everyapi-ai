@@ -16,7 +16,6 @@ import (
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/cliout"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/i18n"
 	"github.com/everyapi-ai/everyapi-ai/v3/internal/styletest"
-	"github.com/everyapi-ai/everyapi-sdk/api"
 	"github.com/everyapi-ai/everyapi-sdk/config"
 	"github.com/muesli/termenv"
 )
@@ -205,28 +204,6 @@ func TestStatusMachineKeepsCredentialReadFailuresUnavailable(t *testing.T) {
 	var statusErr *statusMachineError
 	if !errors.As(err, &statusErr) || statusErr.code != "unavailable" {
 		t.Fatalf("error = %#v, want unavailable machine status", err)
-	}
-}
-
-func TestAccountMachineErrorRecognizesSupportedLegacyAuthMessages(t *testing.T) {
-	for _, message := range []string{
-		"Unauthorized, invalid access token",
-		"无权进行此操作，access token 无效",
-		"無權進行此操作，access token 無效",
-		"No autorizado, access token no válido",
-		"Non autorisé, access token invalide",
-		"인증되지 않았습니다. access token이 유효하지 않습니다",
-		"認証されていません。access tokenが無効です",
-		"Nicht autorisiert, ungültiger access token",
-		"auth.access_token_invalid",
-	} {
-		t.Run(message, func(t *testing.T) {
-			err := accountMachineError(&api.EnvelopeError{Message: message})
-			var statusErr *statusMachineError
-			if !errors.As(err, &statusErr) || statusErr.code != "invalid_credentials" {
-				t.Fatalf("error = %#v, want invalid_credentials machine status", err)
-			}
-		})
 	}
 }
 
@@ -766,5 +743,52 @@ func TestStatusOmitsQuotaLineForUnlimitedRelayKey(t *testing.T) {
 	}
 	if out := buf.String(); strings.Contains(out, "is capped") {
 		t.Errorf("unlimited relay key reported as capped:\n%s", out)
+	}
+}
+
+// TestStatusMapsOnlyRejectedCredentialsToSessionExpired pins the human status path: a 401 or the legacy invalid-access-token envelope reads as an expired session, while any other envelope failure (a database error) is reported as what it is.
+func TestStatusMapsOnlyRejectedCredentialsToSessionExpired(t *testing.T) {
+	cases := []struct {
+		name        string
+		status      int
+		body        string
+		wantExpired bool
+	}{
+		{name: "401", status: http.StatusUnauthorized, body: `{"success":false,"message":"unauthorized"}`, wantExpired: true},
+		{name: "legacy invalid token envelope", status: http.StatusOK, body: `{"success":false,"message":"Unauthorized, invalid access token"}`, wantExpired: true},
+		{name: "database error envelope", status: http.StatusOK, body: `{"success":false,"message":"database error"}`, wantExpired: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/status":
+					_, _ = w.Write([]byte(`{"success":true,"data":{"quota_per_unit":100}}`))
+				case "/api/user/self":
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			if err := config.Save(&config.Credentials{APIBase: server.URL, AccessToken: "eadt_status", UserID: 7, Username: "alice"}); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			previous := cliout.Out
+			cliout.Out = &out
+			t.Cleanup(func() { cliout.Out = previous })
+
+			err := Status(nil)
+			if err == nil {
+				t.Fatal("status succeeded against a rejected self call")
+			}
+			expired := err.Error() == i18n.T("auth.session_expired")
+			if expired != tc.wantExpired {
+				t.Fatalf("Status error = %q, wantExpired %v", err, tc.wantExpired)
+			}
+		})
 	}
 }
