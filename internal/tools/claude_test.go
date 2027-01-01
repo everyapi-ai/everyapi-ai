@@ -31,12 +31,12 @@ func assertClaudeEnv(t *testing.T, got, want map[string]string) {
 
 // The catalogue EveryAPI actually serves today. Without these overrides Claude Code's gateway tier resolves sonnet to claude-sonnet-4-6, which is not routable here; the direct API also serves the legacy Opus 4.7 id.
 func TestClaudeFamilyDefaultEnvPinsEveryFamilyInTheCatalogue(t *testing.T) {
-	got := claudeFamilyDefaultEnv(modelsFromIDs("claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-4-5", "claude-opus-4-7", "claude-opus-5", "claude-sonnet-5"))
+	got := claudeFamilyDefaultEnv(modelsFromIDs("claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-4-5", "claude-opus-4-7", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-5-6"))
 	want := map[string]string{
 		"ANTHROPIC_DEFAULT_OPUS_MODEL":        "claude-opus-5",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME":   "Opus 5",
-		"ANTHROPIC_DEFAULT_SONNET_MODEL":      "claude-sonnet-5",
-		"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "Sonnet 5",
+		"ANTHROPIC_DEFAULT_SONNET_MODEL":      "claude-sonnet-5-6",
+		"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "Sonnet 5.6",
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL":       "claude-haiku-4-5",
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME":  "Haiku 4.5",
 		"ANTHROPIC_DEFAULT_FABLE_MODEL":       "claude-fable-5-2",
@@ -46,9 +46,9 @@ func TestClaudeFamilyDefaultEnvPinsEveryFamilyInTheCatalogue(t *testing.T) {
 }
 
 func TestClaudeDefaultModelIDFollowsTheOpusOverride(t *testing.T) {
-	models := modelsFromIDs("claude-opus-5", "claude-opus-5-5", "claude-sonnet-5")
+	models := modelsFromIDs("claude-opus-5", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5")
 	id, served := ClaudeDefaultModelID(models)
-	if !served || id != claudeFamilyDefaultEnv(models)["ANTHROPIC_DEFAULT_OPUS_MODEL"] || id != "claude-opus-5-5" {
+	if !served || id != claudeFamilyDefaultEnv(models)["ANTHROPIC_DEFAULT_OPUS_MODEL"] || id != "claude-opus-5-6" {
 		t.Fatalf("ClaudeDefaultModelID = (%q, %v), want the newest Opus the override points at", id, served)
 	}
 	if _, served := ClaudeDefaultModelID(modelsFromIDs("claude-sonnet-5", "deepseek-v4-flash")); served {

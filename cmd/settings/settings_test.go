@@ -215,6 +215,35 @@ func TestTerminalModeWriteReadRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCodexServiceTierWriteReadRoundTrip(t *testing.T) {
+	s := &config.Settings{}
+	if got, ok := readKey(s, "codex_service_tier"); !ok || got != "default" {
+		t.Fatalf("readKey unset = %q,%v; want default,true", got, ok)
+	}
+	for _, tc := range []struct{ in, stored, read string }{
+		{"  Fast ", "fast", "fast"},
+		{"ultrafast", "ultrafast", "ultrafast"},
+		{"default", "", "default"},
+	} {
+		if err := writeKey(s, "codex_service_tier", tc.in); err != nil {
+			t.Fatalf("writeKey(%q): %v", tc.in, err)
+		}
+		if s.CodexServiceTier != tc.stored {
+			t.Errorf("writeKey(%q) stored %q, want %q", tc.in, s.CodexServiceTier, tc.stored)
+		}
+		if got, _ := readKey(s, "codex_service_tier"); got != tc.read {
+			t.Errorf("readKey after %q = %q, want %q", tc.in, got, tc.read)
+		}
+	}
+	s.CodexServiceTier = "fast"
+	if err := writeKey(s, "codex_service_tier", "turbo"); err == nil {
+		t.Error("writeKey accepted an unknown tier")
+	}
+	if s.CodexServiceTier != "fast" {
+		t.Errorf("a refused write changed the tier to %q", s.CodexServiceTier)
+	}
+}
+
 // Every tri-state key, not just the safety pair this started as: they share one writeKey branch, so
 // a key added to that branch without a readKey case reads back as "unknown setting" from `settings get`
 // while `settings set` cheerfully accepts it.
@@ -267,7 +296,7 @@ func TestWriteKeyRefusesTheAccountBackedKey(t *testing.T) {
 
 // The editor is the only surface most people ever see, and it used to ask two hard-coded questions — so gateway_region, codex_hook_trust_bypass and dangerous_mode existed in the file, in `settings set`, and in `settings list`, but were invisible and unreachable there. Tie the two together: every key writeKey accepts has to have a row.
 func TestSettingRowsCoverEverySettingsKey(t *testing.T) {
-	keys := []string{"language", "menu_layout", "gateway_region", "terminal_mode", "codex_hook_trust_bypass", "dangerous_mode", "claude_long_context", "artifact_reports"}
+	keys := []string{"language", "menu_layout", "gateway_region", "terminal_mode", "codex_hook_trust_bypass", "codex_service_tier", "dangerous_mode", "claude_long_context", "artifact_reports"}
 	rows := settingRows()
 	rowKeys := make(map[string]bool, len(rows))
 	for _, row := range rows {
@@ -344,11 +373,12 @@ func TestEditorMenuRendersEveryRow(t *testing.T) {
 
 	enabled := true
 	s := &config.Settings{
-		Language:      "zh",
-		MenuLayout:    "nested",
-		GatewayRegion: "cn",
-		TerminalMode:  config.TerminalModeTmux,
-		DangerousMode: &enabled,
+		Language:         "zh",
+		MenuLayout:       "nested",
+		GatewayRegion:    "cn",
+		TerminalMode:     config.TerminalModeTmux,
+		DangerousMode:    &enabled,
+		CodexServiceTier: config.CodexServiceTierFast,
 	}
 	var lines []string
 	for _, row := range settingRows() {
@@ -359,8 +389,8 @@ func TestEditorMenuRendersEveryRow(t *testing.T) {
 		lines = append(lines, line)
 	}
 	lines = append(lines, i18n.T("settings.done"))
-	if len(lines) != 10 {
-		t.Fatalf("menu has %d lines, want 9 settings plus Done", len(lines))
+	if len(lines) != 11 {
+		t.Fatalf("menu has %d lines, want 10 settings plus Done", len(lines))
 	}
 	// The value column has to show what is in effect, not the raw field: an unset tri-state reads "unset", not "false".
 	if got := lines[2]; got != "Gateway region: cn" {
@@ -372,18 +402,21 @@ func TestEditorMenuRendersEveryRow(t *testing.T) {
 	if got := lines[4]; got != "Codex hook trust bypass: unset" {
 		t.Errorf("unset tri-state rendered as %q", got)
 	}
-	if got := lines[5]; got != "Dangerous mode: on" {
+	if got := lines[5]; got != "Codex speed tier: Fast" {
+		t.Errorf("speed tier rendered as %q", got)
+	}
+	if got := lines[6]; got != "Dangerous mode: on" {
 		t.Errorf("set tri-state rendered as %q", got)
 	}
-	if got := lines[6]; got != "Claude 1M context (Opus): unset" {
+	if got := lines[7]; got != "Claude 1M context (Opus): unset" {
 		t.Errorf("claude long context rendered as %q", got)
 	}
 	// "on", not "unset": the row's editor offers two positions, so a third one in the value column would
 	// name a state nothing can be in. The others keep their tri-state because theirs is a real state.
-	if got := lines[7]; got != "Artifact completion reports: on" {
+	if got := lines[8]; got != "Artifact completion reports: on" {
 		t.Errorf("artifact reports rendered as %q", got)
 	}
-	if got := lines[8]; got != "Default API key: not set" {
+	if got := lines[9]; got != "Default API key: not set" {
 		t.Errorf("relay key row rendered as %q", got)
 	}
 	t.Log("interactive editor:\n  " + strings.Join(lines, "\n  "))

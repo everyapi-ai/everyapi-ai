@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +45,7 @@ const (
 	imageDownloadLimit  = 64 << 20
 	imageDownloadWait   = 2 * time.Minute
 	imageRequestWait    = 6 * time.Minute
+	maxReferenceBytes   = 20 << 20
 )
 
 // Image implements `everyapi image`: generate images through the caller's relay key and save them to disk.
@@ -77,6 +79,9 @@ type imageGenerateOptions struct {
 	outDir  string
 	group   string
 	asJSON  bool
+	// references are the files passed with -i, in the order given.
+	references []string
+	watermark  *bool
 }
 
 // parseImageGenerateArgs accepts flags before, after or between the words of the prompt, so `everyapi image a red fox -m gpt-image-2` works the way it reads. Everything after `--` is prompt text, which is how a prompt starting with a dash is passed.
@@ -93,6 +98,23 @@ func parseImageGenerateArgs(args []string, stdin io.Reader, stdinIsTTY bool) (im
 	fs.StringVar(&opts.outDir, "o", ".", "")
 	fs.StringVar(&opts.group, "group", "", "")
 	fs.BoolVar(&opts.asJSON, "json", false, "")
+	addReference := func(path string) error {
+		if path == "" {
+			return errors.New("empty path")
+		}
+		opts.references = append(opts.references, path)
+		return nil
+	}
+	fs.Func("image", "", addReference)
+	fs.Func("i", "", addReference)
+	fs.Func("watermark", "", func(value string) error {
+		on, err := strconv.ParseBool(value)
+		if err != nil {
+			return errors.New("use true or false")
+		}
+		opts.watermark = &on
+		return nil
+	})
 	format := fs.String("format", "", "")
 
 	var words, tail []string
@@ -162,6 +184,11 @@ func imageGenerate(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Read the references before anything is sent, so a wrong path never costs a generation.
+	references, err := readImageReferences(opts.references)
+	if err != nil {
+		return err
+	}
 	client, err := imageRelayClient(opts.group)
 	if err != nil {
 		return err
@@ -188,11 +215,18 @@ func imageGenerate(args []string) error {
 		return fmt.Errorf("create output directory: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, i18n.T("image.generating")+"\n", cliout.Sanitize(model))
-	images, requestFailures, err := generateImageSet(ctx, client.GenerateImages, api.ImageGenerationRequest{
-		Model:   model,
-		Prompt:  opts.prompt,
-		Size:    opts.size,
-		Quality: opts.quality,
+	generate := client.GenerateImages
+	if len(references) > 0 {
+		generate = func(ctx context.Context, req api.ImageGenerationRequest) ([]api.GeneratedImage, error) {
+			return client.EditImages(ctx, req, references)
+		}
+	}
+	images, requestFailures, err := generateImageSet(ctx, generate, api.ImageGenerationRequest{
+		Model:     model,
+		Prompt:    opts.prompt,
+		Size:      opts.size,
+		Quality:   opts.quality,
+		Watermark: opts.watermark,
 	}, opts.n)
 	if err != nil {
 		return imageRelayErr(err)
@@ -242,6 +276,32 @@ func imageGenerate(args []string) error {
 		return errors.New(i18n.T("image.nothing_saved"))
 	}
 	return nil
+}
+
+// readImageReferences loads the -i files and refuses anything that is not a picture: some providers ignore an input they cannot read and still bill a text-only result.
+func readImageReferences(paths []string) ([]api.ImageReference, error) {
+	references := make([]api.ImageReference, 0, len(paths))
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, fmt.Errorf("read reference image: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf(i18n.T("image.bad_reference"), path)
+		}
+		if info.Size() > maxReferenceBytes {
+			return nil, fmt.Errorf(i18n.T("image.reference_too_large"), path, maxReferenceBytes>>20)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read reference image: %w", err)
+		}
+		if !strings.HasPrefix(http.DetectContentType(data), "image/") {
+			return nil, fmt.Errorf(i18n.T("image.bad_reference"), path)
+		}
+		references = append(references, api.ImageReference{Name: filepath.Base(path), Data: data})
+	}
+	return references, nil
 }
 
 func imageModels(args []string) error {

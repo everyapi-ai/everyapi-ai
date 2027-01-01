@@ -75,6 +75,7 @@ func runList(args []string) error {
 	cliout.Printf("  %s: %s\n", i18n.T("settings.gateway_region_label"), labelGatewayRegion(s.GatewayRegion))
 	cliout.Printf("  %s: %s\n", i18n.T("settings.terminal_mode_label"), labelTerminalMode(s.TerminalMode))
 	cliout.Printf("  %s: %s\n", i18n.T("settings.codex_bypass_label"), displayOptionalBool(s.CodexHookTrustBypass))
+	cliout.Printf("  %s: %s\n", i18n.T("settings.codex_service_tier_label"), labelCodexServiceTier(s.CodexServiceTier))
 	cliout.Printf("  %s: %s\n", i18n.T("settings.dangerous_mode_label"), displayOptionalBool(s.DangerousMode))
 	cliout.Printf("  %s: %s\n", i18n.T("settings.claude_long_context_label"), displayOptionalBool(s.ClaudeLongContext))
 	cliout.Printf("  %s: %s\n", i18n.T("settings.artifact_reports_label"), displayBool(artifactreports.Enabled()))
@@ -195,6 +196,7 @@ func settingRows() []settingRow {
 		{"gateway_region", i18n.T("settings.gateway_region_label"), func(s *config.Settings) string { return labelGatewayRegion(s.GatewayRegion) }, editGatewayRegion},
 		{"terminal_mode", i18n.T("settings.terminal_mode_label"), func(s *config.Settings) string { return labelTerminalMode(s.TerminalMode) }, editTerminalMode},
 		{"codex_hook_trust_bypass", i18n.T("settings.codex_bypass_label"), func(s *config.Settings) string { return displayOptionalBool(s.CodexHookTrustBypass) }, editCodexHookTrustBypass},
+		{"codex_service_tier", i18n.T("settings.codex_service_tier_label"), func(s *config.Settings) string { return labelCodexServiceTier(s.CodexServiceTier) }, editCodexServiceTier},
 		{"dangerous_mode", i18n.T("settings.dangerous_mode_label"), func(s *config.Settings) string { return displayOptionalBool(s.DangerousMode) }, editDangerousMode},
 		{"claude_long_context", i18n.T("settings.claude_long_context_label"), func(s *config.Settings) string { return displayOptionalBool(s.ClaudeLongContext) }, editClaudeLongContext},
 		{"artifact_reports", i18n.T("settings.artifact_reports_label"), func(*config.Settings) string { return displayBool(artifactreports.Enabled()) }, editArtifactReports},
@@ -330,6 +332,27 @@ func editCodexHookTrustBypass(s *config.Settings) error {
 	return editOptionalBool(s, i18n.T("settings.codex_bypass_label"), s.CodexHookTrustBypass, func(v *bool) { s.CodexHookTrustBypass = v })
 }
 
+func editCodexServiceTier(s *config.Settings) error {
+	tiers := []string{config.CodexServiceTierDefault, config.CodexServiceTierFast, config.CodexServiceTierUltrafast}
+	current, _ := config.ParseCodexServiceTier(s.CodexServiceTier)
+	opts := make([]string, len(tiers))
+	cur := 0
+	for i, tier := range tiers {
+		opts[i] = labelCodexServiceTier(tier)
+		if tier == current {
+			cur = i
+		}
+	}
+	idx, err := cliprompt.PickWithSelected(i18n.T("settings.codex_service_tier_label"), opts, cur)
+	if err != nil {
+		return err
+	}
+	if err := writeKey(s, "codex_service_tier", tiers[idx]); err != nil {
+		return err
+	}
+	return saveAndReport(s)
+}
+
 func editDangerousMode(s *config.Settings) error {
 	return editOptionalBool(s, i18n.T("settings.dangerous_mode_label"), s.DangerousMode, func(v *bool) { s.DangerousMode = v })
 }
@@ -456,6 +479,11 @@ func readKey(s *config.Settings, key string) (string, bool) {
 		return s.TerminalMode, true
 	case "codex_hook_trust_bypass":
 		return labelOptionalBool(s.CodexHookTrustBypass), true
+	case "codex_service_tier":
+		if tier, ok := config.ParseCodexServiceTier(s.CodexServiceTier); ok {
+			return tier, true
+		}
+		return s.CodexServiceTier, true
 	case "dangerous_mode":
 		return labelOptionalBool(s.DangerousMode), true
 	case "claude_long_context":
@@ -509,6 +537,16 @@ func writeKey(s *config.Settings, key, value string) error {
 			return errors.New("terminal_mode must be native or tmux")
 		}
 		s.TerminalMode = v
+		return nil
+	case "codex_service_tier":
+		tier, ok := config.ParseCodexServiceTier(value)
+		if !ok {
+			return errors.New("codex_service_tier must be default, fast or ultrafast")
+		}
+		if tier == config.CodexServiceTierDefault {
+			tier = ""
+		}
+		s.CodexServiceTier = tier
 		return nil
 	case keyArtifactReports:
 		// Reached only if a future caller routes around runSet, which intercepts this key. Saying so beats
@@ -587,6 +625,21 @@ func labelGatewayRegion(v string) string {
 		return fmt.Sprintf(i18n.T("settings.default_label"), region)
 	}
 	return region
+}
+
+// labelCodexServiceTier keeps Codex's own tier names untranslated: they are what its `/fast` command and model picker show. An unknown hand-edited value is shown as it is, since the launch will refuse it by that name.
+func labelCodexServiceTier(v string) string {
+	tier, _ := config.ParseCodexServiceTier(v)
+	switch tier {
+	case config.CodexServiceTierDefault:
+		return i18n.T("settings.codex_service_tier_default")
+	case config.CodexServiceTierFast:
+		return "Fast"
+	case config.CodexServiceTierUltrafast:
+		return "Ultrafast"
+	default:
+		return v
+	}
 }
 
 func labelTerminalMode(v string) string {

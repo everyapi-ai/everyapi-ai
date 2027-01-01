@@ -17,6 +17,8 @@ import (
 type codexUserDefaults struct {
 	Model                string `toml:"model"`
 	ModelReasoningEffort string `toml:"model_reasoning_effort"`
+	// ServiceTier comes only from the codex_service_tier setting, never from a config.toml on disk, so clearing the setting clears the tier.
+	ServiceTier string `toml:"-"`
 }
 
 const preparedCodexProfileFile = ".everyapi-codex-profile"
@@ -228,6 +230,9 @@ func writeCodexOfficialConfigTOMLWithCatalog(codexHome, catalogPath, bootModel s
 	if defaults.Model == "" {
 		defaults.Model = bootModel
 	}
+	if err := applyConfiguredCodexServiceTier(&defaults); err != nil {
+		return err
+	}
 	encodedDefaults, err := encodeCodexUserDefaults(defaults)
 	if err != nil {
 		return err
@@ -287,6 +292,9 @@ func writeCodexConfigTOMLWithCatalog(codexHome, apiBase, catalogPath, bootModel 
 	// A live-catalog launch gets a fresh per-launch profile, so the read above finds no model to preserve. The selection EveryAPI persisted is the value that survives across launches. A model set in the legacy fixed config still wins, so this only fills a gap.
 	if defaults.Model == "" {
 		defaults.Model = bootModel
+	}
+	if err := applyConfiguredCodexServiceTier(&defaults); err != nil {
+		return err
 	}
 	encodedDefaults, err := encodeCodexUserDefaults(defaults)
 	if err != nil {
@@ -356,13 +364,38 @@ func codexCatalogConfig(path string) string {
 // codexBundledCatalog reads Codex's own model metadata. Two places need it in a single launch — the reasoning-level picker and writeCodexModelCatalog — and the answer cannot change mid-launch, so the default implementation is memoized to spawn the process once rather than twice on the critical path.
 //
 // The memo lives inside the default value rather than wrapping the variable, because tests replace the variable wholesale; a swapped-in function is called directly and never sees this cache.
-var codexBundledCatalog = sync.OnceValues(func() ([]byte, error) {
+var codexBundledCatalog = sync.OnceValues(readCodexBundledCatalog)
+
+func readCodexBundledCatalog() ([]byte, error) {
 	output, err := exec.Command("codex", "debug", "models", "--bundled").Output()
 	if err != nil {
-		return nil, fmt.Errorf("read bundled Codex model metadata (update Codex CLI if `debug models --bundled` is unavailable): %w", err)
+		if reason := codexFailureReason(err); reason != "" {
+			err = fmt.Errorf("%w: %s", err, reason)
+		}
+		return nil, fmt.Errorf("read bundled Codex model metadata (`codex debug models --bundled` failed; update or reinstall Codex CLI): %w", err)
 	}
 	return output, nil
-})
+}
+
+// codexFailureReason picks the line of a failed Codex run's stderr that says what went wrong. The exit status alone cannot tell an outdated Codex from a broken install: the npm wrapper, for one, exits 1 with a Node stack trace around "Error: Missing optional dependency @openai/codex-<platform>". The CLI prints errors on a single line, so the surrounding trace is left out; output without an "error:" line falls back to its last non-empty line.
+func codexFailureReason(err error) string {
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return ""
+	}
+	last := ""
+	for _, line := range strings.Split(string(exitErr.Stderr), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(line), "error:") {
+			return line
+		}
+		last = line
+	}
+	return last
+}
 
 func writeCodexModelCatalog(codexHome string, models []Model) (string, error) {
 	if len(models) == 0 {
@@ -436,11 +469,9 @@ func writeCodexModelCatalog(codexHome string, models []Model) (string, error) {
 	return path, nil
 }
 
-// Codex's bundled catalog can lag API availability (0.164.0 lists only Fast
-// for these models). Codex drops a configured service_tier unless the model's
-// service_tiers advertises it, so fill this gap for the exact models documented
-// as generally available: https://developers.openai.com/api/docs/guides/ultrafast-mode
-// This advertises an opt-in capability; it does not change the launch's tier.
+// Codex's bundled catalog can lag API availability (0.164.0 lists only Fast for these models). Codex drops a configured service_tier unless the model's service_tiers advertises it, so fill this gap for the exact models documented as generally available: https://developers.openai.com/api/docs/guides/ultrafast-mode
+//
+// This advertises an opt-in capability; only the codex_service_tier setting or the user's own argv changes the launch's tier.
 func addCodexUltrafastTier(entry map[string]any, modelID string) {
 	switch modelID {
 	case "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol":
@@ -504,14 +535,32 @@ func inheritPersistentCodexReasoningEffort(defaults *codexUserDefaults, codexHom
 	return nil
 }
 
+// applyConfiguredCodexServiceTier starts the launch on the speed tier saved as codex_service_tier. It is safe for every model: Codex drops a tier that the model's catalog entry does not advertise. A `-c service_tier=…` after `--` still wins, because Codex ranks argv above the profile.
+func applyConfiguredCodexServiceTier(defaults *codexUserDefaults) error {
+	settings, err := config.LoadSettings()
+	if err != nil {
+		return err
+	}
+	tier, ok := config.ParseCodexServiceTier(settings.CodexServiceTier)
+	if !ok {
+		return fmt.Errorf("invalid codex_service_tier %q; use `everyapi settings set codex_service_tier default|fast|ultrafast`", settings.CodexServiceTier)
+	}
+	if tier != config.CodexServiceTierDefault {
+		defaults.ServiceTier = tier
+	}
+	return nil
+}
+
 func encodeCodexUserDefaults(defaults codexUserDefaults) (string, error) {
 	var b strings.Builder
 	config := struct {
 		Model                string `toml:"model,omitempty"`
 		ModelReasoningEffort string `toml:"model_reasoning_effort,omitempty"`
+		ServiceTier          string `toml:"service_tier,omitempty"`
 	}{
 		Model:                defaults.Model,
 		ModelReasoningEffort: defaults.ModelReasoningEffort,
+		ServiceTier:          defaults.ServiceTier,
 	}
 	if err := toml.NewEncoder(&b).Encode(config); err != nil {
 		return "", fmt.Errorf("encode Codex user defaults: %w", err)

@@ -110,6 +110,10 @@ Claude Code's own configuration outranks that remembered answer. A launch reache
 
 The two are gated differently because they know different things. Codex reads the levels its own bundled catalog publishes for that model and receives the choice as `model_reasoning_effort`; a model Codex has never heard of gets no step at all. Pi has no per-model table for a custom provider, so its step appears only where the gateway has verified the model takes an effort (`supports_thinking` on `/v1/models`), and it receives the choice as `defaultThinkingLevel`. A remembered level the current model does not offer is dropped rather than pinned.
 
+## Codex speed tier
+
+`everyapi settings set codex_service_tier fast` starts every `everyapi use codex` launch on Codex's Fast tier; `ultrafast` picks the faster one and `default` leaves the choice to Codex, which is how it ships. Fast and Ultrafast use more quota. Codex ignores the setting for a model that does not offer the tier. `/fast` inside a session changes that session only, because the generated profile is removed at exit, and `everyapi use codex -- -c 'service_tier="ultrafast"'` overrides the setting for one launch.
+
 ## Safety preferences
 
 On the first interactive launch the CLI asks whether to enable dangerous mode, and for Codex whether to bypass hook trust review. The answers are saved in `settings.json` and reused without prompting. The prompt defaults to Yes, but nothing dangerous is enabled before you confirm. Change them later with `everyapi settings set dangerous_mode false` / `codex_hook_trust_bypass false`.

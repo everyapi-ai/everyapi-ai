@@ -21,14 +21,17 @@ everyapi image "应用图标，扁平，白色背景" -n 4
 everyapi image "山间日出" --size 1536x1024 --quality high
 echo "黄昏的灯塔" | everyapi image
 everyapi image "一张海报" --json
+everyapi image "把背景换成雪山" -i photo.png
 ```
 
 除参数以外的内容都是提示词，所以引号可加可不加，参数放在提示词前面、后面或中间都行。提示词以 `-` 开头时，放在 `--` 之后。长提示词或多行提示词可以从管道传入，不用操心 shell 的引号；在终端里不给提示词时，命令会提示你输入。
 
 - `-m`、`--model`：图片模型 id。默认是 `everyapi image models` 里带 `*` 的那个。
 - `-n`：生成张数，1 到 10，默认 1。
+- `-i`、`--image`：参考图文件，可重复传多张。见下文「用参考图」。
 - `--size`：`宽x高`，比如 `1024x1024`、`1536x1024`。不填用模型默认值。
 - `--quality`：比如 `low`、`medium`、`high`。不填用模型默认值。
+- `--watermark`：`true` 或 `false`，用于会在图片上加标识的模型（比如 Seedream）。不填用模型默认值，不认识这个参数的模型可能忽略或拒绝它。
 - `-o`、`--out`：保存目录，默认当前目录。
 - `--group`：使用分配到这个路由分组的 key。
 - `--json`：以 JSON 输出保存路径（以及个别图片的失败原因）。
@@ -55,6 +58,15 @@ everyapi image "一张海报" --json
 `-n` 实际是拆成同样数量的单张请求发出，最多同时 4 个。原因是各家对"一次要多张"的处理不一致：有的忽略、只给一张，有的直接拒绝。其中某个请求失败时，成功的图照样保存，失败原因打印在旁边；只有一张都没保存成功时命令才算失败。
 
 `--size` 和 `--quality` 会原样传给模型，但不是每个模型都照办：有的会取最接近的支持尺寸，有的会忽略质量参数。以保存下来的文件为准，不要假定一定是你要的尺寸。
+
+### 用参考图
+
+```
+everyapi image "把背景换成雪山，人物不变" -i photo.png
+everyapi image "图一人物穿图二的外套" -i person.png -i coat.png
+```
+
+加上 `-i` 后，请求改走 `/v1/images/edits`，图片和提示词一起发出。多张图按传入的顺序发送，有的模型把第一张当作底图。文件不存在、不是图片或超过 20 MB 时，命令直接报错，不会发出请求，也不计费。是否支持参考图、最多几张，由模型决定。
 
 ## Midjourney
 
@@ -158,7 +170,6 @@ CLI 提交的任务就是你账号下的普通 Midjourney 任务，会出现在�
 
 ## 不支持的功能
 
-- 修改已有图片，或用参考图生成（`/v1/images/edits`）：CLI 只发送文字提示词。
 - Midjourney 的 Blend、Describe、Shorten，以及 Discord 里会弹出对话框的按钮：Vary (Region) 和 Custom Zoom。
 - Midjourney 的 Animate 和视频，以及只有视频接口的模型。
 - 在 `everyapi image -m` 里用 Midjourney 模型：它们只能通过 `everyapi image mj` 使用。

@@ -21,14 +21,17 @@ everyapi image "app icon, flat, white background" -n 4
 everyapi image "mountain sunrise" --size 1536x1024 --quality high
 echo "a lighthouse at dusk" | everyapi image
 everyapi image "a poster" --json
+everyapi image "put snowy mountains behind her" -i photo.png
 ```
 
 The prompt is everything that is not a flag, so quotes are optional and flags can go before, after or between its words. Put the prompt after `--` when it starts with a dash. A prompt piped in on stdin keeps long or multi-line text out of shell quoting; at a terminal with no prompt, the command asks for one.
 
 - `-m`, `--model`: image model id. Default: the `*` entry of `everyapi image models`.
 - `-n`: number of images, 1 to 10. Default 1.
+- `-i`, `--image`: a reference image file; repeat it for several. See "Working from reference images" below.
 - `--size`: `WxH`, such as `1024x1024` or `1536x1024`. Model default when omitted.
 - `--quality`: such as `low`, `medium` or `high`. Model default when omitted.
+- `--watermark`: `true` or `false`, for models that label their output, such as Seedream. Model default when omitted; a model that does not know the option may ignore or reject it.
 - `-o`, `--out`: directory to save into. Default: the current directory.
 - `--group`: use the key assigned to this routing group.
 - `--json`: print the saved paths (and any per-image errors) as JSON.
@@ -55,6 +58,15 @@ Each image is saved as `everyapi-<date>-<time>-<n>.<ext>`, with the extension ta
 `-n` is sent as that many single-image requests, at most four at a time, because providers disagree on asking for several in one request: some ignore it and return one image, some reject it. If one of the requests fails, the images that succeeded are still saved and the failure is printed next to them; the command only fails when nothing could be saved.
 
 `--size` and `--quality` are passed to the model as asked. Not every model honours every value: a model may round to the nearest size it supports or ignore the quality hint. Check the saved file rather than assuming the requested dimensions.
+
+### Working from reference images
+
+```
+everyapi image "put snowy mountains behind her, keep the person" -i photo.png
+everyapi image "she wears the coat in image 2" -i person.png -i coat.png
+```
+
+With `-i` the request goes to `/v1/images/edits` and carries the images together with the prompt. Several images are sent in the order given, and some models treat the first one as the base picture. A file that is missing, is not an image or is larger than 20 MB stops the command before anything is sent, so nothing is billed. Whether references are supported, and how many, depends on the model.
 
 ## Midjourney
 
@@ -158,7 +170,6 @@ Jobs started from the CLI are ordinary Midjourney jobs on your account. They app
 
 ## What is not supported
 
-- Editing an existing image, or generating from a reference image (`/v1/images/edits`): the CLI only sends text prompts.
 - Midjourney Blend, Describe and Shorten, and the buttons that open a dialog in Discord: Vary (Region) and Custom Zoom.
 - Midjourney Animate and video, and image models whose only API is video.
 - Midjourney models in `everyapi image -m`: they only run through `everyapi image mj`.

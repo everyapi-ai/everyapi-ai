@@ -325,6 +325,8 @@ terminal_mode_label = "终端模式"
 terminal_mode_native = "原生终端"
 terminal_mode_tmux = "tmux 会话"
 codex_bypass_label = "Codex hook 信任绕过"
+codex_service_tier_label = "Codex 速度档位"
+codex_service_tier_default = "Codex 默认"
 dangerous_mode_label = "危险模式"
 claude_long_context_label = "Claude 1M 上下文（Opus）"
 artifact_reports_label = "产物完成报告"
@@ -344,6 +346,7 @@ everyapi settings — 查看 / 修改 CLI 偏好
 KEY
   language                                 en | zh | zh-TW | ja | ko | es | de | fr
   terminal_mode                            native | tmux
+  codex_service_tier                       default | fast | ultrafast
   claude_long_context                      true | false  (Opus 1M context, default on)
   artifact_reports                         true | false  (account-wide; agent publishes a completion report, default on)
 
@@ -1775,8 +1778,10 @@ usage = '''
 参数
   -m, --model <id>   图片模型（默认从 'everyapi image models' 中挑选）
   -n <张数>          生成张数，1-10（默认 1）
+  -i, --image <文件> 参考图，用来修改或仿照；可重复传多张
   --size <宽x高>     如 1024x1024、1536x1024（不填用模型默认值）
   --quality <q>      如 low / medium / high（不填用模型默认值）
+  --watermark <bool> true / false，用于会给图片加标识的模型
   -o, --out <目录>   保存位置（默认当前目录）
   --group <分组>     使用分配到该路由分组的 key
   --json             以 JSON 输出保存的路径
@@ -1786,6 +1791,8 @@ no_prompt = "缺少提示词——作为参数传入（everyapi image 雪地里�
 ask_prompt = "提示词："
 bad_n = "-n 必须在 1 到 %d 之间"
 bad_format = "未知的 --format %q（可用 text 或 json）"
+bad_reference = "不是可读取的图片文件：%s"
+reference_too_large = "参考图 %s 超过 %d MB"
 using_model = "使用 %s（用 -m 指定其他模型；'everyapi image models' 查看列表）"
 generating = "正在用 %s 生成……"
 saved = "已保存 %s"

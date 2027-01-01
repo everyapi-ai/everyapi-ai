@@ -168,6 +168,7 @@ menu_layout              grouped | nested
 gateway_region           global | cn
 terminal_mode            native | tmux
 codex_hook_trust_bypass  true | false
+codex_service_tier       default | fast | ultrafast
 dangerous_mode           true | false
 ```
 

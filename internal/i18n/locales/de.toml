@@ -339,6 +339,8 @@ terminal_mode_label = "Terminalmodus"
 terminal_mode_native = "natives Terminal"
 terminal_mode_tmux = "tmux-Sitzung"
 codex_bypass_label = "Codex-Hook-Vertrauen umgehen"
+codex_service_tier_label = "Codex-Geschwindigkeitsstufe"
+codex_service_tier_default = "Codex-Standard"
 dangerous_mode_label = "Gefährlicher Modus"
 claude_long_context_label = "Claude 1M Kontext (Opus)"
 artifact_reports_label = "Artefakt-Abschlussberichte"
@@ -358,6 +360,7 @@ VERWENDUNG
 SCHLÜSSEL
   language                                 en | zh | zh-TW | ja | ko | es | de | fr
   terminal_mode                            native | tmux
+  codex_service_tier                       default | fast | ultrafast
   claude_long_context                      true | false  (Opus 1M context, default on)
   artifact_reports                         true | false  (account-wide; agent publishes a completion report, default on)
 
@@ -1808,8 +1811,10 @@ Erzeugt Bilder über deinen Relay-API-Schlüssel (abgerechnet wie jeder andere R
 OPTIONEN
   -m, --model <id>   Bildmodell (Standard: aus 'everyapi image models' gewählt)
   -n <Anzahl>        Anzahl der Bilder, 1-10 (Standard 1)
+  -i, --image <Dat.> Referenzbild zum Bearbeiten oder als Vorlage; wiederholbar
   --size <BxH>       z. B. 1024x1024 oder 1536x1024 (sonst Modellstandard)
   --quality <q>      z. B. low / medium / high (sonst Modellstandard)
+  --watermark <bool> true / false, für Modelle, die ihre Bilder kennzeichnen
   -o, --out <Verz.>  Speicherort (Standard: aktuelles Verzeichnis)
   --group <Name>     den dieser Routing-Gruppe zugewiesenen Schlüssel nutzen
   --json             gespeicherte Pfade als JSON ausgeben
@@ -1819,6 +1824,8 @@ no_prompt = "kein Prompt — als Argumente übergeben (everyapi image ein roter 
 ask_prompt = "Prompt: "
 bad_n = "-n muss zwischen 1 und %d liegen"
 bad_format = "unbekanntes --format %q (text oder json)"
+bad_reference = "keine lesbare Bilddatei: %s"
+reference_too_large = "Referenzbild %s ist größer als %d MB"
 using_model = "Verwende %s (anderes mit -m; Liste mit 'everyapi image models')"
 generating = "Erzeuge mit %s…"
 saved = "Gespeichert %s"

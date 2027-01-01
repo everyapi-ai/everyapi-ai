@@ -326,6 +326,8 @@ terminal_mode_label = "Terminal mode"
 terminal_mode_native = "native terminal"
 terminal_mode_tmux = "tmux session"
 codex_bypass_label = "Codex hook trust bypass"
+codex_service_tier_label = "Codex speed tier"
+codex_service_tier_default = "Codex default"
 dangerous_mode_label = "Dangerous mode"
 claude_long_context_label = "Claude 1M context (Opus)"
 artifact_reports_label = "Artifact completion reports"
@@ -345,6 +347,7 @@ USAGE
 KEYS
   language                                 en | zh | zh-TW | ja | ko | es | de | fr
   terminal_mode                            native | tmux
+  codex_service_tier                       default | fast | ultrafast
   claude_long_context                      true | false  (Opus 1M context, default on)
   artifact_reports                         true | false  (account-wide; agent publishes a completion report, default on)
 
@@ -1790,8 +1793,10 @@ Generates images through your relay API key (billed like any other relay call) a
 FLAGS
   -m, --model <id>   image model (default: picked from 'everyapi image models')
   -n <count>         number of images, 1-10 (default 1)
+  -i, --image <file> reference image to edit or follow; repeat for several
   --size <WxH>       e.g. 1024x1024 or 1536x1024 (model default when omitted)
   --quality <q>      e.g. low / medium / high (model default when omitted)
+  --watermark <bool> true / false, for models that label their output
   -o, --out <dir>    where to save (default: current directory)
   --group <name>     relay through the key assigned to this routing group
   --json             print the saved paths as JSON
@@ -1801,6 +1806,8 @@ no_prompt = "no prompt — pass it as arguments (everyapi image a red fox in sno
 ask_prompt = "Prompt: "
 bad_n = "-n must be between 1 and %d"
 bad_format = "unknown --format %q (use text or json)"
+bad_reference = "not a readable image file: %s"
+reference_too_large = "reference image %s is larger than %d MB"
 using_model = "Using %s (pick another with -m; list with 'everyapi image models')"
 generating = "Generating with %s…"
 saved = "Saved %s"

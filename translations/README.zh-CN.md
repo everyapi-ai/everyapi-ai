@@ -191,6 +191,8 @@ everyapi use                             # 无参 → 交互式选择已安装�
 
 **reasoning level**：选完模型后，`everyapi use codex` 和 `everyapi use pi` 会问用哪个 reasoning level 启动，并记住答案供下次使用 —— 问一次，之后沿用不再提示，和下面的安全偏好同理。这两个客户端的门槛不同，因为它们掌握的信息不同。Codex 读它自带目录为该模型公布的档位（`low` … `ultra`，各模型不同 —— `gpt-5.6-sol` 到 `ultra`，`gpt-5.5` 到 `xhigh` 为止），并以 `model_reasoning_effort` 接收选择；它不会为此询问网关，所以 Codex 没听说过的模型就没有这一步。Pi 对 custom provider 没有 per-model 表，所以它这一步只在网关已确认该模型接受 effort 时出现（`/v1/models` 上的 `supports_thinking`）；给出的是 `off` … `high`，以 `defaultThinkingLevel` 接收。当前模型不提供的历史档位会被丢弃而不是硬套；这一特性上线后第一次启动时，光标停在 Codex 持久化 home 里已有的 effort 上，所以直接回车不会改变任何东西。两个客户端各自的会话内控制仍然保留 —— Codex 的 `/model`、pi 的 shift+tab —— 而跨启动的选择由启动器保管，因为 Codex 生成的 profile 和 Pi 的隔离 home 都会在退出时删除。
 
+**Codex 速度档位**：`everyapi settings set codex_service_tier fast` 让每次 `everyapi use codex` 都以 Codex 的 Fast 档启动；`ultrafast` 选更快的一档，`default` 交给 Codex 自己决定。默认是 `default`，因为更快的档位消耗更多额度。模型不提供该档位时，Codex 会忽略这个设置。会话里的 `/fast` 只对当次会话有效，因为生成的 profile 会在退出时删除。只想覆盖某一次启动时，自己传入档位：`everyapi use codex -- -c 'service_tier="ultrafast"'`。
+
 Provider 名不等于 CLI 名：这两家厂商的官方客户端请用 `qwen-code` 或 `kimi-code`，provider 的模型请从受支持客户端的实时模型目录里选。
 
 **hermes 配置隔离**：`everyapi use hermes` 会把 `HERMES_HOME` 重定向到 `~/.config/everyapi/sessions` 下的进程级目录；其中带凭证的配置和实时 proxy URL 在退出时删除，不会与另一个 key/group 冲突。只有最后选择的模型 ID 会作为安全偏好保留。你个人的 `~/.hermes` 保持不动。生成的配置把 EveryAPI 注册为具名 custom provider，这样 `hermes model` 就能发现并切换模型，而不会回落到 OpenRouter。裸 `hermes` 打开交互式对话；要终端 UI 请用 `everyapi use hermes -- --tui`。

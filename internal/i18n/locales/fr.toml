@@ -340,6 +340,8 @@ terminal_mode_label = "Mode de terminal"
 terminal_mode_native = "terminal natif"
 terminal_mode_tmux = "session tmux"
 codex_bypass_label = "Contourner la confiance des hooks Codex"
+codex_service_tier_label = "Niveau de vitesse de Codex"
+codex_service_tier_default = "valeur par défaut de Codex"
 dangerous_mode_label = "Mode dangereux"
 claude_long_context_label = "Contexte Claude 1M (Opus)"
 artifact_reports_label = "Rapports de fin (artifacts)"
@@ -359,6 +361,7 @@ UTILISATION
 CLÉS
   language                                 en | zh | zh-TW | ja | ko | es | de | fr
   terminal_mode                            native | tmux
+  codex_service_tier                       default | fast | ultrafast
   claude_long_context                      true | false  (Opus 1M context, default on)
   artifact_reports                         true | false  (account-wide; agent publishes a completion report, default on)
 
@@ -1813,8 +1816,10 @@ Génère des images avec votre clé API relais (facturées comme tout autre appe
 OPTIONS
   -m, --model <id>   modèle d'image (par défaut : choisi dans 'everyapi image models')
   -n <nombre>        nombre d'images, 1-10 (par défaut 1)
+  -i, --image <fich> image de référence à modifier ou à suivre ; répétable
   --size <LxH>       ex. 1024x1024 ou 1536x1024 (défaut du modèle si omis)
   --quality <q>      ex. low / medium / high (défaut du modèle si omis)
+  --watermark <bool> true / false, pour les modèles qui marquent leurs images
   -o, --out <dir>    dossier de sortie (par défaut : dossier courant)
   --group <nom>      utiliser la clé attribuée à ce groupe de routage
   --json             afficher les chemins enregistrés en JSON
@@ -1824,6 +1829,8 @@ no_prompt = "aucun prompt — passez-le en arguments (everyapi image un renard r
 ask_prompt = "Prompt : "
 bad_n = "-n doit être compris entre 1 et %d"
 bad_format = "--format %q inconnu (text ou json)"
+bad_reference = "fichier image illisible : %s"
+reference_too_large = "l'image de référence %s dépasse %d Mo"
 using_model = "Utilisation de %s (autre modèle avec -m ; liste avec 'everyapi image models')"
 generating = "Génération avec %s…"
 saved = "Enregistrée %s"

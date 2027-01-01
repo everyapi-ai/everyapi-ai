@@ -7,7 +7,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+// startsWithTimestamp reports whether a log line still begins with the whole timestamp logToolExit wrote, whatever year the test runs in.
+func startsWithTimestamp(line string) bool {
+	stamp, _, _ := strings.Cut(line, " ")
+	_, err := time.Parse(time.RFC3339, stamp)
+	return err == nil
+}
 
 // TestLogToolExitWritesLine verifies a diagnostic line lands in <config>/use.log with the pid, tool, and cause, and that a second call appends rather than overwrites. Config dir is redirected via XDG_CONFIG_HOME so the test never touches the real ~/.config/everyapi.
 func TestLogToolExitWritesLine(t *testing.T) {
@@ -75,7 +83,7 @@ func TestLogToolExitRollKeepsTailAndWritesNewLine(t *testing.T) {
 	}
 	// 4. No torn partial line at the top (tail is line-aligned).
 	first := strings.SplitN(strings.TrimLeft(text, "\n"), "\n", 2)[0]
-	if first != "" && !strings.HasPrefix(first, "2026-") {
+	if first != "" && !startsWithTimestamp(first) {
 		t.Errorf("roll left a partial leading line: %q", first)
 	}
 }
@@ -105,7 +113,7 @@ func TestLogToolExitConcurrentWritesNoTear(t *testing.T) {
 		if ln == "" {
 			continue
 		}
-		if !strings.HasPrefix(ln, "2026-") || !strings.Contains(ln, "tool=claude") || !strings.Contains(ln, "exit=") {
+		if !startsWithTimestamp(ln) || !strings.Contains(ln, "tool=claude") || !strings.Contains(ln, "exit=") {
 			t.Errorf("torn/garbled line: %q", ln)
 		}
 	}

@@ -335,6 +335,8 @@ terminal_mode_label = "ターミナルモード"
 terminal_mode_native = "ネイティブターミナル"
 terminal_mode_tmux = "tmux セッション"
 codex_bypass_label = "Codex フック信頼のスキップ"
+codex_service_tier_label = "Codex の速度ティア"
+codex_service_tier_default = "Codex のデフォルト"
 dangerous_mode_label = "危険モード"
 claude_long_context_label = "Claude 1M コンテキスト (Opus)"
 artifact_reports_label = "アーティファクト完了レポート"
@@ -354,6 +356,7 @@ everyapi settings — CLI 設定の表示 / 変更
 キー
   language                                 en | zh | zh-TW | ja | ko | es | de | fr
   terminal_mode                            native | tmux
+  codex_service_tier                       default | fast | ultrafast
   claude_long_context                      true | false  (Opus 1M context, default on)
   artifact_reports                         true | false  (account-wide; agent publishes a completion report, default on)
 
@@ -1800,8 +1803,10 @@ usage = '''
 フラグ
   -m, --model <id>   画像モデル（既定：'everyapi image models' から自動選択）
   -n <枚数>          生成枚数、1-10（既定 1）
+  -i, --image <file> 編集または参考にする画像。繰り返して複数指定可
   --size <幅x高さ>   例 1024x1024、1536x1024（省略時はモデル既定）
   --quality <q>      例 low / medium / high（省略時はモデル既定）
+  --watermark <bool> true / false。出力に透かしを入れるモデル用
   -o, --out <dir>    保存先（既定：カレントディレクトリ）
   --group <名前>     このルーティンググループに割り当てたキーを使用
   --json             保存先パスを JSON で出力
@@ -1811,6 +1816,8 @@ no_prompt = "プロンプトがありません——引数で渡すか（everyap
 ask_prompt = "プロンプト："
 bad_n = "-n は 1 から %d の間で指定してください"
 bad_format = "不明な --format %q（text か json）"
+bad_reference = "読み取れる画像ファイルではありません：%s"
+reference_too_large = "参照画像 %s は %d MB を超えています"
 using_model = "%s を使用します（-m で変更、一覧は 'everyapi image models'）"
 generating = "%s で生成中…"
 saved = "保存しました %s"

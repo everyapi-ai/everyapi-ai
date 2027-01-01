@@ -63,6 +63,8 @@ func TestParseImageGenerateArgsRejectsBadInput(t *testing.T) {
 		"n too low":  {"p", "-n", "0"},
 		"n too high": {"p", "-n", "11"},
 		"bad format": {"p", "--format", "yaml"},
+		"empty ref":  {"p", "-i", ""},
+		"watermark":  {"p", "--watermark", "maybe"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseImageGenerateArgs(args, strings.NewReader(""), false); err == nil {
@@ -212,5 +214,40 @@ func TestImageExtensionSniffsContent(t *testing.T) {
 	}
 	if imageExtension(pngHeader) != ".png" {
 		t.Fatal("png")
+	}
+}
+
+func TestParseImageGenerateArgsCollectsReferencesInOrder(t *testing.T) {
+	opts, err := parseImageGenerateArgs([]string{"blend", "-i", "a.png", "both", "--image", "b.jpg", "--watermark=false"}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.prompt != "blend both" || strings.Join(opts.references, ",") != "a.png,b.jpg" || opts.watermark == nil || *opts.watermark {
+		t.Fatalf("opts = %+v", opts)
+	}
+	if opts, err = parseImageGenerateArgs([]string{"p"}, nil, true); err != nil || opts.watermark != nil || opts.references != nil {
+		t.Fatalf("unset options: %+v %v", opts, err)
+	}
+}
+
+func TestReadImageReferencesAcceptsOnlyImages(t *testing.T) {
+	dir := t.TempDir()
+	png, text, huge := filepath.Join(dir, "a.png"), filepath.Join(dir, "fake.png"), filepath.Join(dir, "huge.png")
+	for path, data := range map[string][]byte{png: pngHeader, text: []byte("not a picture"), huge: pngHeader} {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Truncate(huge, maxReferenceBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	references, err := readImageReferences([]string{png})
+	if err != nil || len(references) != 1 || references[0].Name != "a.png" || string(references[0].Data) != string(pngHeader) {
+		t.Fatalf("references = %+v, err = %v", references, err)
+	}
+	for _, path := range []string{text, huge, dir, filepath.Join(dir, "missing.png")} {
+		if _, err := readImageReferences([]string{png, path}); err == nil {
+			t.Errorf("%s was accepted", filepath.Base(path))
+		}
 	}
 }
