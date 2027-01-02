@@ -463,6 +463,25 @@ func isolatedTmuxServer(t *testing.T) string {
 	return tmuxPath
 }
 
+// restartTmuxServer replaces the isolated server with a new one that holds a single user session. kill-server returns before the old server has exited, and a client that reaches the closing socket fails with "server exited unexpectedly", so the new session is retried until the new server accepts it.
+func restartTmuxServer(t *testing.T, tmuxPath, sessionName string) {
+	t.Helper()
+	if err := exec.Command(tmuxPath, "kill-server").Run(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		output, err := exec.Command(tmuxPath, "new-session", "-d", "-s", sessionName, "sleep", "30").CombinedOutput()
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("start replacement user session: %v\n%s", err, output)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func waitForTmuxFormat(t *testing.T, tmuxPath, target, format, want string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -539,12 +558,7 @@ func TestPruneDeadTmuxSessionDoesNotFollowReusedServerID(t *testing.T) {
 	tmuxPath := isolatedTmuxServer(t)
 	staleName := "everyapi-v3-codex-0123456789ab-" + strings.Repeat("7", 32)
 	stalePaneID := startDeadManagedTmuxSession(t, tmuxPath, staleName)
-	if err := exec.Command(tmuxPath, "kill-server").Run(); err != nil {
-		t.Fatal(err)
-	}
-	if output, err := exec.Command(tmuxPath, "new-session", "-d", "-s", "user-session", "sleep", "30").CombinedOutput(); err != nil {
-		t.Fatalf("start replacement user session: %v\n%s", err, output)
-	}
+	restartTmuxServer(t, tmuxPath, "user-session")
 
 	pruneDeadTmuxSession(tmuxPath, tmuxSessionReference{name: staleName, paneID: stalePaneID})
 	if err := exec.Command(tmuxPath, "has-session", "-t", "=user-session").Run(); err != nil {
@@ -614,12 +628,7 @@ func TestAttachReusableTmuxSessionRevalidatesManagedPaneAndExactName(t *testing.
 			t.Fatal(err)
 		}
 		stalePaneID := strings.TrimSpace(string(paneOutput))
-		if err := exec.Command(tmuxPath, "kill-server").Run(); err != nil {
-			t.Fatal(err)
-		}
-		if output, err := exec.Command(tmuxPath, "new-session", "-d", "-s", "replacement-user", "sleep", "30").CombinedOutput(); err != nil {
-			t.Fatalf("start replacement user session: %v\n%s", err, output)
-		}
+		restartTmuxServer(t, tmuxPath, "replacement-user")
 
 		attached, err := attachReusableTmuxSession(tmuxPath, tmuxSessionReference{name: staleName, paneID: stalePaneID})
 		if err != nil {
