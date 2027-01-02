@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func startCatalogProxyForTest(t *testing.T, upstream string, models, detailOnly 
 	t.Helper()
 	logger, closeLog := loopbackProxyLogger("model-catalog.log")
 	t.Cleanup(closeLog)
-	proxyURL, stop, err := startModelCatalogProxy(upstream, modelCatalogTransform(models, detailOnly, aliases, logger), logger)
+	proxyURL, stop, err := startModelCatalogProxy(upstream, modelCatalogTransform(models, detailOnly, aliases, false, logger), logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +57,129 @@ func TestModelCatalogProxyOnlyAdvertisesLaunchModels(t *testing.T) {
 	}
 	if body.Data[0].Type != "model" || body.Data[0].Object != "model" || body.Data[0].DisplayName != "chat-ok" || body.HasMore {
 		t.Fatalf("catalog is not compatible with both Anthropic and OpenAI discovery: %#v", body)
+	}
+}
+
+func TestModelCatalogGrokMetadata(t *testing.T) {
+	models := []tools.Model{{ID: "grok-4.7", ContextWindow: 500_000, SupportsThinking: true}, {ID: "unknown"}}
+	rows := func(grokMetadata bool) []map[string]any {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		handler := modelCatalogTransform(models, nil, nil, grokMetadata, nil)(http.NotFoundHandler())
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+		var body struct {
+			Data []map[string]any `json:"data"`
+		}
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Data) != len(models) {
+			t.Fatalf("rows = %#v", body.Data)
+		}
+		return body.Data
+	}
+
+	grok := rows(true)
+	if grok[0]["context_window"] != float64(500_000) || grok[0]["supports_reasoning_effort"] != true {
+		t.Fatalf("grok row lacks the model's limits: %#v", grok[0])
+	}
+	for _, row := range []map[string]any{grok[1], rows(false)[0]} {
+		if _, ok := row["context_window"]; ok {
+			t.Fatalf("context_window must be absent: %#v", row)
+		}
+		if _, ok := row["supports_reasoning_effort"]; ok {
+			t.Fatalf("supports_reasoning_effort must be absent: %#v", row)
+		}
+	}
+}
+
+// Grok CLI runs a model on Chat Completions unless its row names another backend, and offers low to xhigh on an effort-capable row that carries no menu. The keys and values here are the ones parse_remote_model_value reads in xai-org/grok-build.
+func TestModelCatalogGrokBackendAndEffortMenu(t *testing.T) {
+	onBoth := []string{"openai", "openai-response"}
+	row := func(model tools.Model, grokMetadata bool) map[string]any {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		handler := modelCatalogTransform([]tools.Model{model}, nil, nil, grokMetadata, nil)(http.NotFoundHandler())
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/models/"+model.ID, nil))
+		var got map[string]any
+		if err := json.NewDecoder(recorder.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	grok := tools.Model{ID: "grok-4.5", SupportedEndpointTypes: onBoth, SupportedReasoningEfforts: []string{"low", "medium", "high"}, DefaultReasoningEffort: "high"}
+	got := row(grok, true)
+	if got["api_backend"] != "responses" {
+		t.Errorf("api_backend = %v, want responses", got["api_backend"])
+	}
+	wantMenu := []any{
+		map[string]any{"value": "low", "default": false},
+		map[string]any{"value": "medium", "default": false},
+		map[string]any{"value": "high", "default": true},
+	}
+	if !reflect.DeepEqual(got["reasoning_efforts"], wantMenu) {
+		t.Errorf("reasoning_efforts = %#v, want %#v", got["reasoning_efforts"], wantMenu)
+	}
+
+	for name, c := range map[string]struct {
+		model        tools.Model
+		grokMetadata bool
+		absent       []string
+	}{
+		"chat-only Grok model":            {tools.Model{ID: "grok-4.5", SupportedEndpointTypes: []string{"openai"}}, true, []string{"api_backend", "reasoning_efforts"}},
+		"older gateway without a menu":    {tools.Model{ID: "grok-4.5", SupportedEndpointTypes: onBoth, SupportsThinking: true}, true, []string{"reasoning_efforts"}},
+		"another vendor on Responses":     {tools.Model{ID: "gpt-6-sol", SupportedEndpointTypes: onBoth}, true, []string{"api_backend", "reasoning_efforts"}},
+		"menu without a usable default":   {tools.Model{ID: "grok-4.5", SupportedReasoningEfforts: []string{"low", "high"}}, true, []string{"reasoning_efforts"}},
+		"Claude Code or Hermes catalogue": {grok, false, []string{"api_backend", "reasoning_efforts"}},
+	} {
+		got := row(c.model, c.grokMetadata)
+		for _, key := range c.absent {
+			if value, ok := got[key]; ok {
+				t.Errorf("%s: %s = %v, want it absent", name, key, value)
+			}
+		}
+	}
+}
+
+// A model switched to Responses makes Grok CLI post to /v1/responses, so that path has to reach the gateway with the conversation id, the credential and the body unchanged.
+func TestModelCatalogProxyRelaysGrokResponses(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	type request struct {
+		path, conversation, authorization, body string
+	}
+	received := make(chan request, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		received <- request{r.URL.Path, r.Header.Get("x-grok-conv-id"), r.Header.Get("Authorization"), string(body)}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n")
+	}))
+	defer upstream.Close()
+	proxyURL := startCatalogProxyForTest(t, upstream.URL, []tools.Model{{ID: "grok-4.7"}}, nil, nil)
+
+	const body = `{"model":"grok-4.7","stream":true,"store":false,"prompt_cache_key":"conv-1","include":["reasoning.encrypted_content"],"input":[{"type":"reasoning","summary":[],"encrypted_content":"opaque"}]}`
+	req, err := http.NewRequest(http.MethodPost, proxyURL+"/v1/responses", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer relay-key")
+	req.Header.Set("x-grok-conv-id", "conv-1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	stream, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, want := <-received, request{"/v1/responses", "conv-1", "Bearer relay-key", body}
+	if got != want {
+		t.Errorf("the gateway received %+v, want %+v", got, want)
+	}
+	if !strings.Contains(string(stream), "response.completed") {
+		t.Errorf("stream = %q", stream)
 	}
 }
 
@@ -270,7 +394,7 @@ func TestModelCatalogProxyLogsUpstreamFailures(t *testing.T) {
 	// Not startCatalogProxyForTest: this test has to close the log itself, before reading the file back. Both are still registered for cleanup — closing early and releasing on abort are independent concerns, and the assertions below can fail (a port reused after dead.Close() answers with something other than a 502), which would otherwise strand the descriptor, the listener and the Serve goroutine for the rest of the run. Both closers are idempotent, so the explicit calls and the cleanup coexist.
 	logger, closeLog := loopbackProxyLogger("model-catalog.log")
 	t.Cleanup(closeLog)
-	proxyURL, stop, err := startModelCatalogProxy(deadURL, modelCatalogTransform([]tools.Model{{ID: "chat-ok"}}, nil, nil, logger), logger)
+	proxyURL, stop, err := startModelCatalogProxy(deadURL, modelCatalogTransform([]tools.Model{{ID: "chat-ok"}}, nil, nil, false, logger), logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +511,7 @@ func TestModelCatalogTransformSkipsEncodedBodies(t *testing.T) {
 	next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		seen, _ = io.ReadAll(r.Body)
 	})
-	handler := modelCatalogTransform(nil, nil, map[string]string{"claude-everyapi-glm": "glm-4.7"}, logger)(next)
+	handler := modelCatalogTransform(nil, nil, map[string]string{"claude-everyapi-glm": "glm-4.7"}, false, logger)(next)
 
 	const body = "\x1f\x8b\x08not-really-gzip-but-opaque-to-the-scanner"
 	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))

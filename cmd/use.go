@@ -460,6 +460,10 @@ func useWithRouting(args []string, persistModelSelection, desktop bool) error {
 			if t.ExecName == "claude" {
 				catalogModels, aliases, withheld = claudeCatalogModels(filtered)
 			}
+			if t.Name == "grok" && sanitize {
+				// The sanitizer restores placeholders in Chat Completions streams but not in Responses events, and it leaves the opt-in card and ID detectors off inside a Responses `input`. A sanitized launch therefore stays on Chat Completions.
+				catalogModels = withoutResponsesEndpoint(filtered)
+			}
 			// The catalogue keeps its own log file whichever socket ends up hosting it: a user chasing a wrong /model picker looks for model-catalog.log, not for whichever hop happened to carry it.
 			var closeCatalogLog func()
 			catalogLog, closeCatalogLog = loopbackProxyLogger("model-catalog.log")
@@ -467,7 +471,7 @@ func useWithRouting(args []string, persistModelSelection, desktop bool) error {
 			// Record what the catalogue will publish, here rather than at either host. The standalone proxy logs its own bind address, but when the sanitizer hosts the transform — which --sanitize and Claude recovery both make the default — nothing else writes to this file at all, so a user following the comment above found it empty precisely when the catalogue was active. The withheld count is here too: a picker missing a model is exactly what sends someone to this file, and "0 models" with a non-zero withheld count is the difference between a broken filter and a catalogue that is entirely family rows.
 			catalogLog.Printf("catalogue: %s publishing %d models, %d aliased, %d withheld as family rows",
 				t.ExecName, len(catalogModels), len(aliases), len(withheld))
-			catalogTransform = modelCatalogTransform(catalogModels, withheld, aliases, catalogLog)
+			catalogTransform = modelCatalogTransform(catalogModels, withheld, aliases, t.Name == "grok", catalogLog)
 		}
 	}
 
@@ -1772,12 +1776,14 @@ func launchModelsForTool(t *tools.Tool, catalog []api.RelayModel, preferred stri
 		}
 		seen[id] = true
 		models = append(models, tools.Model{
-			ID:                     id,
-			OwnedBy:                model.OwnedBy,
-			SupportedEndpointTypes: model.SupportedEndpointTypes,
-			ContextWindow:          model.ContextWindow,
-			MaxOutput:              model.MaxOutput,
-			SupportsThinking:       model.SupportsThinking,
+			ID:                        id,
+			OwnedBy:                   model.OwnedBy,
+			SupportedEndpointTypes:    model.SupportedEndpointTypes,
+			ContextWindow:             model.ContextWindow,
+			MaxOutput:                 model.MaxOutput,
+			SupportsThinking:          model.SupportsThinking,
+			SupportedReasoningEfforts: model.SupportedReasoningEfforts,
+			DefaultReasoningEffort:    model.DefaultReasoningEffort,
 		})
 	}
 	sortLaunchModels(t, models, preferred)

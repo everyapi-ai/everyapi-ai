@@ -62,6 +62,7 @@ The catalog carries capability metadata the gateway uses, and which `everyapi us
 
 - Media and embedding models are filtered out of a chat client's catalog rather than offered and then failing.
 - `supports_thinking` marks a model that accepts a reasoning-effort parameter. `everyapi use pi` only offers its reasoning step for models where the gateway has verified this.
+- `supported_reasoning_efforts` and `default_reasoning_effort` list the effort levels a model documents and the one it starts on. `everyapi use grok` passes them to Grok CLI as its effort menu.
 - Stream-options support is a per-channel-kind property; a channel that cannot report usage in a stream is not asked to.
 
 ## Pricing

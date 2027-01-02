@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,11 +28,13 @@ import (
 // It is a handler decorator rather than a proxy so that the SAME implementation can run on whichever socket the launch already has: hosted on the sanitizer's listener when one is running, or on its own (startModelCatalogProxy) when it is the only transform. Filtering a catalogue and rewriting a model id are content transforms, not transport, and giving each one its own loopback hop made the chain grow a port, a log file and a failure point per transform.
 //
 // Failures log to ~/.config/everyapi/model-catalog.log via the caller's logger. Like the connector and the sanitizer it MUST NOT log to stderr, which is shared with the launched tool's TUI — and without the file the user's only evidence is an opaque error with no way to tell which transform produced it.
-func modelCatalogTransform(models, detailOnly []tools.Model, aliases map[string]string, logger *log.Logger) func(http.Handler) http.Handler {
+//
+// grokMetadata adds the per-model fields Grok Build reads from its model list (see modelCatalogEntry). Only a grok launch sets it, so Claude Code and Hermes keep the rows they already accept.
+func modelCatalogTransform(models, detailOnly []tools.Model, aliases map[string]string, grokMetadata bool, logger *log.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet && (r.URL.Path == "/v1/models" || strings.HasPrefix(r.URL.Path, "/v1/models/")) {
-				serveLaunchModelCatalog(w, r, models, detailOnly)
+				serveLaunchModelCatalog(w, r, models, detailOnly, grokMetadata)
 				return
 			}
 			if len(aliases) > 0 && strings.HasPrefix(r.URL.Path, "/v1/messages") {
@@ -125,7 +128,7 @@ func withholdProxyConfigError(proxy func(*http.Request) (*url.URL, error)) func(
 	}
 }
 
-func serveLaunchModelCatalog(w http.ResponseWriter, r *http.Request, models, detailOnly []tools.Model) {
+func serveLaunchModelCatalog(w http.ResponseWriter, r *http.Request, models, detailOnly []tools.Model, grokMetadata bool) {
 	w.Header().Set("Content-Type", "application/json")
 	// Matched through Claude Code's 1M context marker, because the id the launch tells the client to boot on carries it (ClaudeBootModelWithContextMarker, on both --model and ANTHROPIC_DEFAULT_OPUS_MODEL) while the catalogue only ever holds the id it was applied to. Without this, the withheld family default 404s on exactly the id the launch pointed the client at — the contradiction detailOnly exists to prevent. No real model id ends in the marker, so stripping it can never shadow a published entry.
 	id := tools.ClaudeCatalogueID(strings.TrimPrefix(r.URL.Path, "/v1/models/"))
@@ -134,7 +137,7 @@ func serveLaunchModelCatalog(w http.ResponseWriter, r *http.Request, models, det
 		for _, group := range [][]tools.Model{models, detailOnly} {
 			for _, model := range group {
 				if model.ID == id {
-					_ = json.NewEncoder(w).Encode(modelCatalogEntry(model))
+					_ = json.NewEncoder(w).Encode(modelCatalogEntry(model, grokMetadata))
 					return
 				}
 			}
@@ -144,7 +147,7 @@ func serveLaunchModelCatalog(w http.ResponseWriter, r *http.Request, models, det
 	}
 	data := make([]map[string]any, 0, len(models))
 	for _, model := range models {
-		data = append(data, modelCatalogEntry(model))
+		data = append(data, modelCatalogEntry(model, grokMetadata))
 	}
 	response := map[string]any{"object": "list", "data": data, "has_more": false}
 	if len(models) > 0 {
@@ -154,16 +157,49 @@ func serveLaunchModelCatalog(w http.ResponseWriter, r *http.Request, models, det
 	_ = json.NewEncoder(w).Encode(response)
 }
 
-func modelCatalogEntry(model tools.Model) map[string]any {
+// modelCatalogEntry builds one row. With a custom models endpoint Grok Build drops its built-in model table and trusts these rows alone (parse_remote_model_value in xai-org/grok-build): a missing context_window becomes 256000, which compacts a larger model's session early, and a missing supports_reasoning_effort hides the effort control. Both are left out when the gateway does not know them, so the client keeps its own defaults.
+//
+// Two more fields follow the same rule. A missing api_backend means Chat Completions, which xAI has deprecated and which cannot replay encrypted reasoning, so a Grok model the gateway serves on Responses says so, as xAI's own table does; other vendors' models stay on Chat Completions. A missing reasoning_efforts makes the client offer low to xhigh for any model that supports an effort, whichever levels it really takes. The menu is sent only when its default can be marked, because the client otherwise starts on the first entry, the lowest effort.
+func modelCatalogEntry(model tools.Model, grokMetadata bool) map[string]any {
 	displayName := model.DisplayName
 	if displayName == "" {
 		displayName = model.ID
 	}
-	return map[string]any{
+	entry := map[string]any{
 		"id": model.ID, "type": "model", "object": "model",
 		"display_name": displayName, "created_at": "1970-01-01T00:00:00Z",
 		"owned_by": model.OwnedBy, "supported_endpoint_types": model.SupportedEndpointTypes,
 	}
+	if grokMetadata {
+		if model.ContextWindow > 0 {
+			entry["context_window"] = model.ContextWindow
+		}
+		if model.SupportsThinking {
+			entry["supports_reasoning_effort"] = true
+		}
+		if strings.HasPrefix(model.ID, "grok-") && slices.Contains(model.SupportedEndpointTypes, "openai-response") {
+			entry["api_backend"] = "responses"
+		}
+		if slices.Contains(model.SupportedReasoningEfforts, model.DefaultReasoningEffort) {
+			menu := make([]map[string]any, 0, len(model.SupportedReasoningEfforts))
+			for _, level := range model.SupportedReasoningEfforts {
+				menu = append(menu, map[string]any{"value": level, "default": level == model.DefaultReasoningEffort})
+			}
+			entry["reasoning_efforts"] = menu
+		}
+	}
+	return entry
+}
+
+// withoutResponsesEndpoint returns a copy of models that no longer lists the Responses endpoint, so modelCatalogEntry leaves every row on Chat Completions. The endpoint slices are shared with the relay catalogue, hence the clones.
+func withoutResponsesEndpoint(models []tools.Model) []tools.Model {
+	out := slices.Clone(models)
+	for i := range out {
+		out[i].SupportedEndpointTypes = slices.DeleteFunc(slices.Clone(out[i].SupportedEndpointTypes), func(endpoint string) bool {
+			return endpoint == "openai-response"
+		})
+	}
+	return out
 }
 
 // claudeCatalogModels turns a launch catalogue into the one Claude Code will discover: claude-* ids pass through under their own name, everything else is republished under a synthetic claude-everyapi-<slug>-<hash> alias so the client's own model-id validation accepts it, and the returned map lets the transform rewrite that alias back on the way out.

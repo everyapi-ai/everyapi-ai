@@ -1624,6 +1624,20 @@ func TestLaunchModelsForOpenCodeIncludesChatAndResponsesProtocols(t *testing.T) 
 	}
 }
 
+func TestLaunchModelsForGrokCarryTheEffortMenu(t *testing.T) {
+	grok, err := tools.Lookup("grok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := launchModelsForTool(grok, []api.RelayModel{{
+		ID: "grok-4.6", SupportedEndpointTypes: []string{"openai", "openai-response"},
+		SupportedReasoningEfforts: []string{"low", "medium", "high", "xhigh"}, DefaultReasoningEffort: "high",
+	}}, "")
+	if len(got) != 1 || !slices.Equal(got[0].SupportedReasoningEfforts, []string{"low", "medium", "high", "xhigh"}) || got[0].DefaultReasoningEffort != "high" {
+		t.Fatalf("Grok launch catalog = %#v", got)
+	}
+}
+
 func TestCatalogSupportsEndpoint(t *testing.T) {
 	cases := []struct {
 		name     string

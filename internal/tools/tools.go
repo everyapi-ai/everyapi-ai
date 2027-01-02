@@ -98,6 +98,9 @@ type Model struct {
 	MaxOutput              int
 	// SupportsThinking mirrors the gateway's verified `reasoning_effort` support for this model. False means unknown rather than refused, so a generated client config must withhold the level control instead of declaring the model level-less.
 	SupportsThinking bool
+	// SupportedReasoningEfforts and DefaultReasoningEffort mirror the model's documented effort menu. Empty when the gateway does not publish one.
+	SupportedReasoningEfforts []string
+	DefaultReasoningEffort    string
 }
 
 const openCodeCredentialEnv = "EVERYAPI_RELAY_KEY"
